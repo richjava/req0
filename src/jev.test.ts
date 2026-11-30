@@ -2,7 +2,17 @@ import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createMockJevClient, createTypeSafeJevClient, JevRequestError, JevUnavailableError, resolveJevClient } from "./jev.js";
+import {
+  buildTypeSafeRequest,
+  createMockJevClient,
+  createTypeSafeJevClient,
+  JevRequestError,
+  JevUnavailableError,
+  resolveJevClient,
+  TYPESAFE_LONG_CONTEXT_CHARS,
+  typeSafeErrorMessage,
+  typeSafeRequestHeaders,
+} from "./jev.js";
 import { emitJevPack } from "./jev-pack.js";
 import { checkPack, compilePack, packPaths } from "./pack.js";
 import type { SpecAst } from "./types.js";
@@ -75,16 +85,75 @@ describe("Jev client", () => {
         { status: 200 },
       );
     });
-    const answers = await client.judge(emitJevPack(spec));
-    const sent = body as { model: string; questions: Record<string, { type: string }> };
+    const answers = await client.judge(emitJevPack(spec, { markdown: "# Demo\n\nHouse text." }));
+    const sent = body as {
+      model: string;
+      questions: Record<string, { type: string }>;
+      state: { markdown?: string; items: Record<string, Record<string, unknown>> };
+    };
     expect(sent.model).toBe("jev-latest");
     expect(sent.questions["rule.observable.BR-001"]?.type).toBe("noul");
+    expect(sent.state.markdown).toContain("House text");
+    expect(sent.state.items["pack.agent-ready"]?.markdown).toBeUndefined();
+    expect(sent.state.items["std.document.title-names-problem"]?.markdown).toBeUndefined();
     expect(answers.find((a) => a.id === "pack.agent-ready")?.noul).toBe(0.9);
   });
 
   it("throws JevRequestError on non-JSON TypeSafe bodies", async () => {
     const client = createTypeSafeJevClient("test-key", async () => new Response("<html>nope</html>", { status: 502 }));
     await expect(client.judge(emitJevPack(spec))).rejects.toBeInstanceOf(JevRequestError);
+  });
+
+  it("surfaces TypeSafe detail on HTTP 400", async () => {
+    const client = createTypeSafeJevClient(
+      "test-key",
+      async () => new Response(JSON.stringify({ detail: "max_tokens_exceeded" }), { status: 400 }),
+    );
+    await expect(client.judge(emitJevPack(spec))).rejects.toMatchObject({
+      name: "JevRequestError",
+      message: "TypeSafe System One: max_tokens_exceeded",
+      status: 400,
+    });
+  });
+});
+
+describe("TypeSafe request", () => {
+  it("keeps shared markdown and house standards once at state root", () => {
+    const pack = emitJevPack(spec, {
+      markdown: "# Demo\n\nThe spec body.",
+      standards: {
+        pack: { path: "docs/requirement-standards/pack.md", source: "convention", text: "Use context/." },
+        document: { path: "docs/requirement-standards/document.md", source: "convention", text: "Frozen grammar." },
+      },
+    });
+    const request = buildTypeSafeRequest(pack);
+    const items = request.state.items as Record<string, Record<string, unknown>>;
+    expect(request.state.markdown).toContain("The spec body");
+    expect(request.state.housePackStandard).toContain("context/");
+    expect(request.state.houseDocumentStandard).toContain("Frozen grammar");
+    expect(items["pack.agent-ready"]?.housePackStandard).toBeUndefined();
+    expect(items["std.document.title-names-problem"]?.markdown).toBeUndefined();
+    expect(JSON.stringify(request).length).toBeLessThan(TYPESAFE_LONG_CONTEXT_CHARS);
+  });
+
+  it("reads TypeSafe detail strings and validation arrays", () => {
+    expect(typeSafeErrorMessage({ detail: "max_tokens_exceeded" }, 400)).toBe(
+      "TypeSafe System One: max_tokens_exceeded",
+    );
+    expect(
+      typeSafeErrorMessage(
+        { detail: [{ loc: ["body", "questions", "tone"], msg: "Field required" }] },
+        422,
+      ),
+    ).toBe("TypeSafe System One: body.questions.tone: Field required");
+    expect(typeSafeErrorMessage({}, 400)).toBe("TypeSafe System One returned HTTP 400.");
+  });
+
+  it("sends the long-context header only for large bodies", () => {
+    expect(typeSafeRequestHeaders("k", 100)["TypeSafe-Danger-Zone-Long-Context"]).toBeUndefined();
+    expect(typeSafeRequestHeaders("k", TYPESAFE_LONG_CONTEXT_CHARS)["TypeSafe-Danger-Zone-Long-Context"]).toBe(
+      "true",
+    );
   });
 });
 

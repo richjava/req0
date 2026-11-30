@@ -1,6 +1,7 @@
 import { JEV_ENDPOINT, JEV_MODEL } from "./gates.js";
 import type { JevAnswer, JevPack, JevQuestionType } from "./types.js";
 
+
 export class JevUnavailableError extends Error {
   readonly code = "no_api_key";
 
@@ -90,34 +91,105 @@ function noulByPrefix(map: Record<string, number> | undefined, id: string): numb
   return hit ? map[hit] : undefined;
 }
 
+/** Jev default is 64k tokens per request / 32k per question. Over this, send the long-context header. */
+export const TYPESAFE_LONG_CONTEXT_CHARS = 80_000;
+const SHARED_STATE_KEYS = ["markdown", "housePackStandard", "houseDocumentStandard"] as const;
+
+export function buildTypeSafeRequest(pack: JevPack): {
+  model: string;
+  state: Record<string, unknown>;
+  questions: Record<string, Record<string, unknown>>;
+} {
+  const questions: Record<string, Record<string, unknown>> = {};
+  const items: Record<string, unknown> = {};
+  const shared: Record<string, unknown> = {};
+
+  for (const question of pack.questions) {
+    questions[question.id] = {
+      type: question.type,
+      instructions: question.instructions,
+      ...(question.criteria !== undefined ? { criteria: question.criteria } : {}),
+    };
+    const item: Record<string, unknown> = { ...question.state };
+    for (const key of SHARED_STATE_KEYS) {
+      const value = item[key];
+      if (typeof value === "string" && value.length > 0) {
+        if (typeof shared[key] !== "string") shared[key] = value;
+        delete item[key];
+      }
+    }
+    items[question.id] = item;
+  }
+
+  return {
+    model: JEV_MODEL,
+    state: {
+      catalog: pack.catalog,
+      requirementId: pack.requirementId,
+      ...shared,
+      items,
+    },
+    questions,
+  };
+}
+
+export function typeSafeRequestHeaders(apiKey: string, bodyLength: number): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+  };
+  if (bodyLength >= TYPESAFE_LONG_CONTEXT_CHARS) {
+    headers["TypeSafe-Danger-Zone-Long-Context"] = "true";
+  }
+  return headers;
+}
+
+export function typeSafeErrorMessage(raw: Record<string, unknown>, status: number): string {
+  const formatted = formatTypeSafeDetail(raw.detail) ?? formatTypeSafeDetail(raw.error);
+  if (!formatted) return `TypeSafe System One returned HTTP ${status}.`;
+  return formatted.startsWith("TypeSafe ") ? formatted : `TypeSafe System One: ${formatted}`;
+}
+
+function formatTypeSafeDetail(detail: unknown): string | undefined {
+  if (typeof detail === "string" && detail.trim()) return detail.trim();
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((entry) => {
+        if (typeof entry === "string") return entry.trim();
+        if (!entry || typeof entry !== "object") return "";
+        const row = entry as { loc?: unknown; msg?: unknown; message?: unknown };
+        const msg =
+          typeof row.msg === "string" ? row.msg : typeof row.message === "string" ? row.message : "";
+        const loc = Array.isArray(row.loc)
+          ? row.loc.filter((part) => typeof part === "string" || typeof part === "number").join(".")
+          : "";
+        if (loc && msg) return `${loc}: ${msg}`;
+        return msg.trim();
+      })
+      .filter(Boolean);
+    if (parts.length) return parts.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const body = detail as Record<string, unknown>;
+    if (typeof body.message === "string" && body.message.trim()) return body.message.trim();
+    if (typeof body.detail === "string" && body.detail.trim()) return body.detail.trim();
+    if (typeof body.error === "string" && body.error.trim()) return body.error.trim();
+  }
+  return undefined;
+}
+
 export function createTypeSafeJevClient(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
 ): JevClient {
   return {
     async judge(pack) {
-      const questions: Record<string, Record<string, unknown>> = {};
-      const combinedState: Record<string, unknown> = {};
-      for (const question of pack.questions) {
-        questions[question.id] = {
-          type: question.type,
-          instructions: question.instructions,
-          ...(question.criteria !== undefined ? { criteria: question.criteria } : {}),
-        };
-        combinedState[question.id] = question.state;
-      }
-
+      const payload = buildTypeSafeRequest(pack);
+      const body = JSON.stringify(payload);
       const response = await fetchImpl(JEV_ENDPOINT, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: JEV_MODEL,
-          state: { catalog: pack.catalog, requirementId: pack.requirementId, items: combinedState },
-          questions,
-        }),
+        headers: typeSafeRequestHeaders(apiKey, body.length),
+        body,
       });
 
       const text = await response.text();
@@ -130,14 +202,7 @@ export function createTypeSafeJevClient(
         }
       }
       if (!response.ok) {
-        const nested = raw.error;
-        const message =
-          typeof nested === "string"
-            ? nested
-            : nested && typeof nested === "object" && typeof (nested as { message?: unknown }).message === "string"
-              ? (nested as { message: string }).message
-              : `TypeSafe System One returned HTTP ${response.status}.`;
-        throw new JevRequestError(message, response.status);
+        throw new JevRequestError(typeSafeErrorMessage(raw, response.status), response.status);
       }
 
       const answers = extractAnswers(raw);

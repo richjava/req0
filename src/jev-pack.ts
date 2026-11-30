@@ -3,7 +3,6 @@ import type { LoadedStandards } from "./standards.js";
 import type { JevPack, JevQuestion, SpecAst } from "./types.js";
 
 const JEV_STATE_CLIP = 8_000;
-const STD_STATE_CLIP = 4_000;
 
 export type JevPackContext = {
   markdown?: string;
@@ -223,6 +222,7 @@ export function emitJevPack(spec: SpecAst, context: JevPackContext = {}): JevPac
       roles: spec.matrix.roles,
       optionalPresent,
       contextFiles,
+      markdown: clip(context.markdown ?? "", JEV_STATE_CLIP),
       housePackStandard: packStandard,
       houseDocumentStandard: documentStandard,
       housePackPath: context.standards?.pack.path ?? "",
@@ -232,14 +232,11 @@ export function emitJevPack(spec: SpecAst, context: JevPackContext = {}): JevPac
 
   const stdState = {
     title: spec.title,
-    markdown: clip(context.markdown ?? "", STD_STATE_CLIP),
     ruleIds: spec.businessRules.map((rule) => rule.id),
     useCaseIds: spec.useCases.map((useCase) => useCase.id),
     roles: spec.matrix.roles,
     optionalPresent,
     contextFiles,
-    housePackStandard: clip(context.standards?.pack.text ?? "", STD_STATE_CLIP),
-    houseDocumentStandard: clip(context.standards?.document.text ?? "", STD_STATE_CLIP),
   };
 
   for (const item of STD_DOCUMENT_QUESTIONS) {

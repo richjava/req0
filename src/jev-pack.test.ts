@@ -41,7 +41,12 @@ describe("emitJevPack", () => {
     expect(pack.questions.filter((q) => q.type === "choice").length).toBe(1);
     const agentReady = pack.questions.find((q) => q.id === "pack.agent-ready");
     expect(agentReady?.state.contextFiles).toEqual(["UC-001__replace-modal.png"]);
+    expect(String(agentReady?.state.markdown)).toContain("Invoice");
     expect(String(agentReady?.state.housePackStandard)).toContain("context/");
     expect(String(agentReady?.state.houseDocumentStandard)).toContain("hidden acceptance");
+    const stdTitle = pack.questions.find((q) => q.id === "std.document.title-names-problem");
+    expect(stdTitle?.state.markdown).toBeUndefined();
+    expect(stdTitle?.state.housePackStandard).toBeUndefined();
+    expect(stdTitle?.state.title).toBe(spec!.title);
   });
 });
