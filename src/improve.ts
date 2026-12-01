@@ -1,7 +1,7 @@
-import { NOUL_PASS } from "./gates.js";
+import { NOUL_FAIL, NOUL_PASS } from "./gates.js";
 import { questionsBriefSection } from "./agent-questions.js";
 import { standardsBriefSection, type LoadedStandards } from "./standards.js";
-import type { ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
+import type { JevAnswer, JevPack, JevQuestion, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
 
 export class ImproveLockedError extends Error {
   readonly code = "improve_gate";
@@ -18,12 +18,14 @@ export function findingKeys(finding: ReadyFinding): string[] {
 
 export function improveFindings(ready: ReadyMeter): ReadyFinding[] {
   const skip = new Set(ready.alreadyImproved ?? []);
-  return ready.findings.filter(
-    (finding) => !skip.has(finding.id) && !(finding.specId && skip.has(finding.specId)),
-  );
+  return ready.findings.filter((finding) => {
+    if (finding.kind !== "persona_missing") return true;
+    return !skip.has(finding.id) && !(finding.specId && skip.has(finding.specId));
+  });
 }
 
 export function improveAllowed(ready: ReadyMeter): boolean {
+  if (ready.jevCurrent === true && (ready.alreadyImproved?.length ?? 0) > 0) return false;
   const open = improveFindings(ready);
   if (open.length === 0) return false;
   if (open.some((finding) => finding.kind === "persona_missing")) return true;
@@ -51,40 +53,55 @@ export function emitImproveBrief(input: {
   ready: ReadyMeter;
   findings?: ReadyFinding[];
   standards?: LoadedStandards | null;
+  jevPack?: JevPack;
+  answers?: JevAnswer[];
 }): string {
-  const findings = input.findings ?? improveFindings(input.ready);
+  const findings = sortImproveFindings(input.findings ?? improveFindings(input.ready));
   const personas = findings.some((finding) => finding.kind === "persona_missing");
   const noul =
     typeof input.ready.packNoul === "number" ? input.ready.packNoul.toFixed(2) : "unknown";
-  const specIds = input.spec
-    ? [
-        ...input.spec.businessRules.map((rule) => rule.id),
-        ...input.spec.useCases.map((useCase) => useCase.id),
-        ...input.spec.matrix.roles,
-      ]
-    : [];
+  const ruleIds = input.spec?.businessRules.map((rule) => rule.id) ?? [];
+  const useCaseIds = input.spec?.useCases.map((useCase) => useCase.id) ?? [];
+  const specIds = input.spec ? [...ruleIds, ...useCaseIds, ...input.spec.matrix.roles] : [];
+  const nextRule = nextNumberedId("BR", ruleIds);
+  const nextUseCase = nextNumberedId("UC", useCaseIds);
+  const work = openJevWork(input.jevPack, input.answers);
 
   const lines = [
     `# Improve: ${input.spec?.requirementId ?? "requirement"}`,
     "",
     "Opinionated writer pass. Patch the pack so a coding agent can implement without guessing.",
-    "If a required decision is missing, write derived/agent-questions.json and stop. Do not guess. Do not patch requirement.md in that same turn.",
+    "If a required owner decision is missing, write derived/agent-questions.json with channel improve and stop. Do not guess. Do not patch requirement.md in that same turn.",
     "",
     "## Goal",
     "",
-    `- Pack noul is ${noul}. The gate is ${NOUL_PASS.toFixed(2)}.`,
+    `- pack.agent-ready noul is ${noul}. That single answer is the Ready gate, not an average of the other scores. Pass is noul at or above ${NOUL_PASS.toFixed(2)}.`,
     `- Ready is ${input.ready.state} (${input.ready.blockers} blocker${input.ready.blockers === 1 ? "" : "s"}, ${input.ready.nits} nit${input.ready.nits === 1 ? "" : "s"}).`,
-    "- Raise pack noul above the gate and clear Ready blockers.",
+    `- Move the gate by clearing use-case/matrix contradictions (pass noul at or below ${NOUL_FAIL.toFixed(2)}) and house-standard completeness (pass noul at or above ${NOUL_PASS.toFixed(2)}).`,
+    "- Do not raise contradiction noul. Do not spend the pass rewriting Observables that already pass.",
     "- Read the house standards. Satisfy them in substance. Emit frozen grammar. Do not copy those files into the pack.",
     "",
-    "## Findings",
+    "## Jev answers to move",
     "",
   ];
 
+  if (work.length === 0) {
+    lines.push("No open Jev answers below their pass line.", "");
+  } else {
+    for (const [index, item] of work.entries()) {
+      lines.push(`### ${index + 1}. ${item.id}`, "");
+      lines.push(`- Instructions: ${item.instructions}`);
+      for (const line of item.criteriaLines) lines.push(`- ${line}`);
+      lines.push(`- Current: ${item.current}`);
+      lines.push(`- Pass: ${item.pass}`);
+      lines.push(`- Direction: ${item.direction}`, "");
+    }
+  }
+
+  lines.push("## Findings", "");
   if (findings.length === 0) {
     lines.push("No open Ready findings.", "");
   }
-
   for (const [index, finding] of findings.entries()) {
     lines.push(`### ${index + 1}. ${finding.specId ?? finding.id}`, "");
     lines.push(`- Kind: ${finding.kind}`);
@@ -95,7 +112,25 @@ export function emitImproveBrief(input: {
     lines.push(...excerptForFinding(finding, input.spec));
   }
 
-  lines.push("## Existing spec IDs", "", "Do not invent new BR- or UC- IDs. Use only these:", "");
+  lines.push(
+    "## Work",
+    "",
+    "### Grammar",
+    "",
+    "One actor per use case. Steps stay inside that actor's matrix column. `Look for …` only for an action that column denies. Outcomes in this pack name only controls this pack defines.",
+    `When a use case mixes actors or ends on another role's screen, split it. You may add ${nextUseCase} or ${nextRule} when this brief names that split. Say which finding the new id clears.`,
+    "Do not rewrite a rule Observable whose `rule.observable.*` noul is already at or above 0.75.",
+    "",
+    "### Owner decision",
+    "",
+    "Behavior owned by another pack, or a real product trade-off, is not a grammar patch. Completeness staying mid-band usually means scope the owner has not decided.",
+    "Write `derived/agent-questions.json` with channel improve and stop. Do not patch `requirement.md` in that same turn.",
+    "",
+    "## Existing spec IDs",
+    "",
+    `Next free: ${nextRule}, ${nextUseCase}. You may add those only to split a mixed-actor use case named above. Do not invent IDs otherwise.`,
+    "",
+  );
   if (specIds.length === 0) {
     lines.push("- (none compiled)", "");
   } else {
@@ -106,8 +141,8 @@ export function emitImproveBrief(input: {
   lines.push(
     "## Opinionated rules",
     "",
-    "- Rewrite every Outcome to what a person sees after the steps: a status or label, and whether a named control is present, absent, or disabled.",
-    "- Tighten every rule Observable so a person or test can notice it.",
+    `- Contradiction (usecase.contradicts.*): pass is noul at or below ${NOUL_FAIL.toFixed(2)}. Lower is better. Do not try to raise this number.`,
+    `- Completeness and other house-standard noul questions: pass is at or above ${NOUL_PASS.toFixed(2)}. These nits are not Ready blockers by severity, but they are how pack.agent-ready reaches the gate.`,
     "- `Choose …` is an allow path. `Look for …` is a deny path. Do not invert a use case to match a matrix cell.",
     "- A matrix allow cell plus a business rule that hides or disables the control is consistent. Keep those Look-for use cases.",
     "- Do not write matrix talk in Outcome or Entities: no `is allow`, `is deny`, no restating action cells, no `without changing the matrix cell`.",
@@ -115,25 +150,139 @@ export function emitImproveBrief(input: {
     personas
       ? "- Missing persona: prefer asking whether the owner has a real test user. If they do not, add `email: <role-slug>@example.test` and `password: test-only-not-production` in fixtures/personas.yaml."
       : "- Do not add personas unless a finding is persona_missing.",
-    "- You may edit every section the findings name. This is one pack pass.",
-    "- House-standard nits (kind standards) are in this pass when Improve is allowed. They never block Ready by themselves.",
+    "- You may edit every section the open Jev answers name. This is one pack pass.",
     "",
     ...standardsBriefSection(input.standards),
-    questionsBriefSection().trimEnd(),
+    questionsBriefSection({ channel: "improve" }).trimEnd(),
     "",
     "## Fence",
     "",
-    "- Patch `requirement.md` only, then stop.",
+    "- Patch `requirement.md` only, then stop — unless you wrote questions and stopped with no patch.",
     personas
       ? "- At least one finding is a missing persona: you may also edit `fixtures/personas.yaml`."
       : "- Do not add files except the patch to `requirement.md`.",
-    "- Do not invent spec IDs.",
+    `- You may add ${nextRule} or ${nextUseCase} only when a Grammar split named above requires it. Do not invent IDs for any other reason.`,
     "- Do not implement the product app.",
     "- Stop after the patch so the owner can review the diff, then Check with Jev. Do not Check yourself.",
     "",
   );
 
   return `${lines.join("\n")}\n`;
+}
+
+export type ImproveJevWork = {
+  id: string;
+  instructions: string;
+  criteriaLines: string[];
+  current: string;
+  pass: string;
+  direction: string;
+};
+
+export function openJevWork(pack: JevPack | undefined, answers: JevAnswer[] | undefined): ImproveJevWork[] {
+  if (!pack?.questions.length || !answers?.length) return [];
+  const byId = new Map(answers.map((answer) => [answer.id, answer]));
+  const items: ImproveJevWork[] = [];
+  for (const question of pack.questions) {
+    const answer = byId.get(question.id);
+    if (!answer || !jevAnswerOpen(question, answer)) continue;
+    items.push(formatJevWork(question, answer));
+  }
+  items.sort((a, b) => jevWorkRank(a.id) - jevWorkRank(b.id) || a.id.localeCompare(b.id));
+  return items;
+}
+
+function jevAnswerOpen(question: JevQuestion, answer: JevAnswer): boolean {
+  if (question.id === "pack.next-id") return false;
+  if (question.id.startsWith("usecase.contradicts.")) {
+    return typeof answer.noul === "number" && answer.noul > NOUL_FAIL;
+  }
+  if (question.type === "score") return typeof answer.score === "number" && answer.score < 2;
+  if (typeof answer.noul === "number") return answer.noul < NOUL_PASS;
+  return false;
+}
+
+function jevWorkRank(id: string): number {
+  if (id.startsWith("usecase.contradicts.")) return 0;
+  if (id === "std.pack.completeness" || id === "std.document.usecases-complete") return 1;
+  if (id.startsWith("std.")) return 2;
+  if (id.startsWith("section.score.")) return 3;
+  if (id === "pack.agent-ready") return 4;
+  if (id.startsWith("rule.observable.")) return 5;
+  return 6;
+}
+
+function formatJevWork(question: JevQuestion, answer: JevAnswer): ImproveJevWork {
+  const criteria = question.criteria;
+  const criteriaLines: string[] = [];
+  if (criteria && !Array.isArray(criteria)) {
+    if (criteria.true) criteriaLines.push(`True: ${criteria.true}`);
+    if (criteria.false) criteriaLines.push(`False: ${criteria.false}`);
+    for (const [key, value] of Object.entries(criteria)) {
+      if (key === "true" || key === "false") continue;
+      criteriaLines.push(`${key}: ${value}`);
+    }
+  } else if (Array.isArray(criteria)) {
+    criteriaLines.push(`Levels: ${criteria.join(" / ")}`);
+  }
+
+  if (question.id.startsWith("usecase.contradicts.")) {
+    return {
+      id: question.id,
+      instructions: question.instructions,
+      criteriaLines,
+      current: `noul ${fmtNoul(answer.noul)}`,
+      pass: `noul at or below ${NOUL_FAIL.toFixed(2)}`,
+      direction: "Lower is better. Do not try to raise this number.",
+    };
+  }
+  if (question.type === "score") {
+    return {
+      id: question.id,
+      instructions: question.instructions,
+      criteriaLines,
+      current: `score ${typeof answer.score === "number" ? answer.score.toFixed(2) : "unknown"}`,
+      pass: "score 2 (agent-ready)",
+      direction: "Higher is better. Below 2 is only partial.",
+    };
+  }
+  return {
+    id: question.id,
+    instructions: question.instructions,
+    criteriaLines,
+    current: `noul ${fmtNoul(answer.noul)}`,
+    pass: `noul at or above ${NOUL_PASS.toFixed(2)}`,
+    direction: "Higher is better.",
+  };
+}
+
+function sortImproveFindings(findings: ReadyFinding[]): ReadyFinding[] {
+  return [...findings].sort((a, b) => findingRank(a) - findingRank(b) || a.id.localeCompare(b.id));
+}
+
+function findingRank(finding: ReadyFinding): number {
+  if (finding.kind === "matrix_contradiction" || finding.id.includes("contradict")) return 0;
+  if (finding.id.includes("std.pack.completeness") || finding.id.includes("std.document.usecases-complete")) {
+    return 1;
+  }
+  if (finding.kind === "standards") return 2;
+  if (finding.kind === "section_score") return 3;
+  if (finding.kind === "pack_gate") return 4;
+  if (finding.kind === "untestable_rule") return 5;
+  return 6;
+}
+
+export function nextNumberedId(prefix: string, ids: string[]): string {
+  let max = 0;
+  for (const id of ids) {
+    const match = id.match(new RegExp(`^${prefix}-(\\d+)$`));
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `${prefix}-${String(max + 1).padStart(3, "0")}`;
+}
+
+function fmtNoul(noul: number | undefined): string {
+  return typeof noul === "number" ? noul.toFixed(2) : "unknown";
 }
 
 export function excerptForFinding(finding: ReadyFinding, spec: SpecAst | null | undefined): string[] {

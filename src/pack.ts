@@ -959,11 +959,14 @@ export async function writeImproveBrief(
   const findings = improveFindings(result.health.ready);
   const repo = await inspectProductRepo(paths.root);
   const config = repo.root ? await readReq0Config(repo.root) : null;
+  const jevRun = result.spec ? await readJevRun(paths, result.spec) : null;
   const brief = emitImproveBrief({
     spec: result.spec,
     ready: result.health.ready,
     findings,
     standards: await loadStandards(repo.root, config),
+    jevPack: result.jevPack,
+    answers: jevRun?.answers,
   });
   await mkdir(paths.derived, { recursive: true });
   await writeFile(paths.improveBrief, brief, "utf8");

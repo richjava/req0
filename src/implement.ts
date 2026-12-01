@@ -130,9 +130,10 @@ export function improvePrompt(briefPath: string): string {
     `Read ${briefPath} and requirement.md.`,
     "Read the house standards listed in the brief. Satisfy them in substance; emit frozen grammar.",
     "Patch requirement.md only. If the brief asks for a persona, you may also edit fixtures/personas.yaml.",
-    "Outcome is what a person sees. Do not paste matrix allow/deny cells into Outcome. Look for is deny; Choose is allow.",
-    "Do not invent spec IDs. Do not implement the product app.",
-    "If a required decision is missing, write derived/agent-questions.json and stop. Do not guess. Do not patch requirement.md in that same turn.",
+    "Follow the Jev answers to move: contradiction noul must fall to 0.15 or below; do not raise it. Do not rewrite Observables that already pass.",
+    "You may add the next BR-NNN or UC-NNN only when the brief names that split. Otherwise do not invent spec IDs.",
+    "Do not implement the product app.",
+    "If a required owner decision is missing, write derived/agent-questions.json with channel improve and stop. Do not guess. Do not patch requirement.md in that same turn.",
     "Stop after the patch so the owner can review the diff, then Check with Jev.",
   ].join(" ");
 }
@@ -185,6 +186,70 @@ export function claudeAuthStatus(bin: string): { ok: boolean } {
   return { ok: result.status === 0 };
 }
 
+export function cursorLooksLoggedOut(status: string): boolean {
+  return /not logged in|unauthori[sz]ed|not authenticated|please (?:log|sign) ?in|login required/i.test(status);
+}
+
+export function adapterLoginCommand(adapter: AdapterId, bin: string): string {
+  if (adapter === "copilot") return `"${bin}" /login`;
+  if (adapter === "claude") return `"${bin}" auth login`;
+  if (adapter === "codex") return `"${bin}" login`;
+  return `"${bin}" agent login`;
+}
+
+/** Missing binary or logged-out agent. Call before writing an Improve review snapshot. */
+export function adapterAuthError(
+  adapter: AdapterId,
+  repoRoot: string | null,
+  deps: LaunchAdapterDeps = {},
+): string | undefined {
+  if (adapter === "manual") return undefined;
+  const name = adapterDisplayName(adapter);
+  if (!repoRoot) {
+    return `${name} cannot be launched without a product repo root. Use --adapter=manual.`;
+  }
+  if (adapter === "cursor") {
+    const bin = (deps.resolveBin ?? resolveCursorBin)();
+    if (!bin) {
+      return "Cursor was not found. Install Cursor, or set CURSOR_BIN, or retry with --adapter=manual.";
+    }
+    if (!process.env.CURSOR_API_KEY) {
+      const status = (deps.agentStatus ?? cursorAgentStatus)(bin);
+      if (cursorLooksLoggedOut(status)) {
+        return `${name} is not logged in, so nothing was generated. In a terminal run: ${adapterLoginCommand("cursor", bin)}   then try again.`;
+      }
+    }
+    return undefined;
+  }
+  if (adapter === "copilot") {
+    const bin = (deps.resolveCopilotBin ?? resolveCopilotBin)();
+    if (!bin) {
+      return "GitHub Copilot CLI was not found. Install it, set COPILOT_BIN, or retry with --adapter=manual.";
+    }
+    return undefined;
+  }
+  if (adapter === "claude") {
+    const bin = (deps.resolveClaudeBin ?? resolveClaudeBin)();
+    if (!bin) {
+      return "Claude Code CLI was not found. Install it, set CLAUDE_BIN, or retry with --adapter=manual.";
+    }
+    if (!process.env.ANTHROPIC_API_KEY) {
+      const status = (deps.claudeAuthStatus ?? claudeAuthStatus)(bin);
+      if (!status.ok) {
+        return `Claude Code is not logged in, so nothing was generated. In a terminal run: ${adapterLoginCommand("claude", bin)}   then try again.`;
+      }
+    }
+    return undefined;
+  }
+  if (adapter === "codex") {
+    const bin = (deps.resolveCodexBin ?? resolveCodexBin)();
+    if (!bin) {
+      return "Codex CLI was not found. Install it, set CODEX_BIN, or retry with --adapter=manual.";
+    }
+  }
+  return undefined;
+}
+
 export function assertImplementAllowed(result: CompileResult): void {
   if (result.health.ready.state !== "ready") {
     throw new ImplementLockedError();
@@ -209,6 +274,10 @@ export function launchAdapter(
         "Manual adapter does not start an agent. Open the brief, or run implement without --adapter=manual to launch Cursor. Build Succeeded is not proof the app boots.",
     });
   }
+  const blocked = adapterAuthError(adapter, repoRoot, deps);
+  if (blocked) {
+    return Promise.resolve({ ok: false, message: blocked });
+  }
   if (!repoRoot) {
     return Promise.resolve({
       ok: false,
@@ -231,16 +300,6 @@ export function launchAdapter(
       message:
         "Cursor was not found. Install Cursor, or set CURSOR_BIN, or retry with --adapter=manual.",
     });
-  }
-  if (!process.env.CURSOR_API_KEY && deps.agentStatus) {
-    const status = deps.agentStatus(bin);
-    if (/not logged in/i.test(status)) {
-      return Promise.resolve({
-        ok: false,
-        message:
-          `Cursor agent is not logged in, so nothing was generated. In a terminal run: "${bin}" agent login   then retry Implement.`,
-      });
-    }
   }
   const run = deps.spawn ?? spawn;
   return spawnCursorAgent(run, bin, repoRoot, briefPath, deps);
@@ -325,15 +384,6 @@ async function spawnClaudeAgent(
       ok: false,
       message: "Claude Code CLI was not found. Install it, set CLAUDE_BIN, or retry with --adapter=manual.",
     };
-  }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    const status = (deps.claudeAuthStatus ?? claudeAuthStatus)(bin);
-    if (!status.ok) {
-      return {
-        ok: false,
-        message: `Claude Code is not logged in, so nothing was generated. In a terminal run: "${bin}" auth login   then retry Implement.`,
-      };
-    }
   }
   return spawnCliAgent(repoRoot, briefPath, deps, {
     bin,

@@ -99,6 +99,9 @@ const els = {
   discardDialog: document.getElementById("discard-questions-dialog"),
   discardCancel: document.getElementById("discard-questions-cancel"),
   discardConfirm: document.getElementById("discard-questions-confirm"),
+  agentLoginDialog: document.getElementById("agent-login-dialog"),
+  agentLoginCopy: document.getElementById("agent-login-copy"),
+  agentLoginOk: document.getElementById("agent-login-ok"),
 };
 
 let state = null;
@@ -150,6 +153,20 @@ function applyActivities(payload) {
 function lastBusyMessage(kind) {
   const lines = kind === "prove" ? proveLines : kind === "author" ? authorLines : implementLines;
   return lines[lines.length - 1]?.message ?? "";
+}
+
+function isAgentLoginMessage(text) {
+  return /not logged in/i.test(text ?? "");
+}
+
+function showAgentLoginDialog(message) {
+  if (!els.agentLoginDialog) return;
+  if (els.agentLoginCopy) els.agentLoginCopy.textContent = message;
+  if (!els.agentLoginDialog.open) els.agentLoginDialog.showModal();
+}
+
+function maybePromptAgentLogin(text) {
+  if (isAgentLoginMessage(text)) showAgentLoginDialog(text);
 }
 
 function takeState(next) {
@@ -2140,6 +2157,7 @@ async function runBackgroundAction(busyLabel, url, body, kind) {
     if (!res.ok && !payload.started) {
       actionNotice = payload.error ?? "Request failed.";
       setActionHint(actionNotice);
+      maybePromptAgentLogin(actionNotice);
       return;
     }
     if (payload.message) {
@@ -2185,6 +2203,7 @@ async function runNextAction(busyLabel, url, body) {
     applyActivities(payload);
     if (!res.ok || payload.error) {
       actionNotice = payload.error ?? "Request failed.";
+      maybePromptAgentLogin(actionNotice);
       actionBusy = false;
       render();
       return false;
@@ -2308,6 +2327,8 @@ els.authorDescription?.addEventListener("input", () => {
 els.discardCancel?.addEventListener("click", () => closeDiscardDialog("cancel"));
 els.discardConfirm?.addEventListener("click", () => closeDiscardDialog("confirm"));
 els.discardDialog?.addEventListener("cancel", () => closeDiscardDialog("cancel"));
+els.agentLoginOk?.addEventListener("click", () => els.agentLoginDialog?.close());
+els.agentLoginDialog?.addEventListener("cancel", () => els.agentLoginDialog?.close());
 els.allRequirements?.addEventListener("click", () => void goHome());
 els.packMenu?.addEventListener("contextmenu", (event) => event.preventDefault());
 els.packMenuDelete?.addEventListener("click", () => openDeleteDialog());

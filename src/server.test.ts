@@ -40,6 +40,8 @@ describe("cockpit reload contract", () => {
     expect(js).toMatch(/implementTab = "questions"/);
     expect(js).toMatch(/authorActivity/);
     expect(js).toMatch(/\/api\/author\/start/);
+    expect(js).toMatch(/agent-login-dialog/);
+    expect(js).toMatch(/not logged in/);
     expect(js).toMatch(/\/api\/agent-answers/);
     expect(js).not.toMatch(/\bactivityLines\b/);
     expect(js).toMatch(/from\s+["']\.\/markdown-editor\.js["']/);

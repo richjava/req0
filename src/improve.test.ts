@@ -8,8 +8,9 @@ import {
   improveHint,
 } from "./improve.js";
 import { improvePrompt } from "./implement.js";
+import { emitJevPack } from "./jev-pack.js";
 import { applyReadyToHealth } from "./ready.js";
-import type { Health, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
+import type { Health, JevAnswer, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
 
 const spec: SpecAst = {
   requirementId: "invoice-approval",
@@ -97,6 +98,9 @@ describe("improve pass", () => {
       specId: "Viewer",
     };
     expect(improveAllowed(ready([persona], { jevCurrent: false, packNoul: undefined }))).toBe(true);
+    expect(
+      improveFindings(ready([persona], { alreadyImproved: ["persona.missing.Viewer", "Viewer"] })),
+    ).toEqual([]);
   });
 
   it("asks for Check after a pass was accepted, until the next Jev run", () => {
@@ -104,7 +108,10 @@ describe("improve pass", () => {
       packNoul: 0.69,
       alreadyImproved: ["ready.pack-gate", "ready.untestable.BR-001", "BR-001"],
     });
-    expect(improveFindings(meter)).toEqual([]);
+    expect(improveFindings(meter).map((finding) => finding.id)).toEqual([
+      "ready.pack-gate",
+      "ready.untestable.BR-001",
+    ]);
     expect(improveAllowed(meter)).toBe(false);
     const health = applyReadyToHealth(
       {
@@ -122,26 +129,76 @@ describe("improve pass", () => {
     expect(health.stages?.ready.hint).toMatch(/same findings/);
   });
 
-  it("writes one opinionated brief for every open finding", () => {
+  it("writes Jev answers with pass direction and does not rewrite passing Observables", () => {
+    const pack = emitJevPack(spec);
+    const answers: JevAnswer[] = pack.questions.map((question) => {
+      if (question.id === "usecase.contradicts.UC-001") {
+        return { id: question.id, type: "noul", noul: 0.32 };
+      }
+      if (question.id === "std.pack.completeness") {
+        return { id: question.id, type: "noul", noul: 0.55 };
+      }
+      if (question.id === "std.document.usecases-complete") {
+        return { id: question.id, type: "noul", noul: 0.5 };
+      }
+      if (question.id === "pack.agent-ready") {
+        return { id: question.id, type: "noul", noul: 0.37 };
+      }
+      if (question.id === "rule.observable.BR-001") {
+        return { id: question.id, type: "noul", noul: 0.91 };
+      }
+      if (question.id.startsWith("section.score.")) {
+        return { id: question.id, type: "score", score: 1.7 };
+      }
+      if (question.type === "noul") return { id: question.id, type: "noul", noul: 0.9 };
+      if (question.type === "choice") return { id: question.id, type: "choice", choice: "BR-001" };
+      return { id: question.id, type: "score", score: 2 };
+    });
+    const contradict: ReadyFinding = {
+      id: "ready.contradict.UC-001",
+      kind: "uncertain",
+      severity: "nit",
+      message: "UC-001 may contradict the matrix (noul 0.32).",
+      specId: "UC-001",
+      noul: 0.32,
+    };
+    const completeness: ReadyFinding = {
+      id: "ready.std.pack.completeness",
+      kind: "standards",
+      severity: "nit",
+      message: "std.pack.completeness is uncertain.",
+      noul: 0.55,
+    };
     const brief = emitImproveBrief({
       spec,
-      ready: ready([packGate, untestable], { packNoul: 0.69 }),
+      ready: ready([packGate, contradict, completeness], { packNoul: 0.37 }),
       standards: {
         pack: { path: "/repo/docs/requirement-standards/pack.md", source: "convention", text: "pack" },
         document: { path: "/repo/docs/requirement-standards/document.md", source: "convention", text: "document" },
       },
+      jevPack: pack,
+      answers,
     });
     expect(brief).toContain("Opinionated writer pass");
-    expect(brief).toContain("Pack noul is 0.69");
+    expect(brief).toContain("pack.agent-ready noul is 0.37");
+    expect(brief).toContain("not an average");
+    expect(brief.indexOf("usecase.contradicts.UC-001")).toBeLessThan(brief.indexOf("std.pack.completeness"));
+    expect(brief).toContain("Does this contradict the matrix for its Actor?");
+    expect(brief).toContain("Lower is better. Do not try to raise this number.");
+    expect(brief).toContain("noul at or below 0.15");
+    expect(brief).toContain("std.document.usecases-complete");
+    expect(brief).not.toContain("### 1. rule.observable.BR-001");
+    expect(brief).not.toMatch(/Tighten every rule Observable/);
+    expect(brief).not.toMatch(/Rewrite every Outcome/);
+    expect(brief).toContain("\"channel\": \"improve\"");
+    expect(brief).toContain("Next free: BR-002, UC-002");
+    expect(brief).toContain("You may add UC-002 or BR-002");
     expect(brief).toContain("ready.pack-gate");
-    expect(brief).toContain("BR-001");
-    expect(brief).toContain("Statement: s");
     expect(brief).toContain("one pack pass");
-    expect(brief).toContain("Do not invent spec IDs");
     expect(brief).toContain("agent-questions.json");
+    expect(brief).not.toContain("Do not invent spec IDs");
     expect(brief).not.toContain("Do not interview the owner");
-    expect(brief).not.toContain("Owner answers");
-    expect(brief).not.toContain("Patch only this finding");
+    expect(brief).not.toContain("They never block Ready by themselves.");
     expect(brief).toContain("docs/requirement-standards/pack.md");
     expect(brief).toContain("House standards");
   });
@@ -176,6 +233,12 @@ describe("improve pass", () => {
     );
     expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
       "agent-questions.json",
+    );
+    expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
+      "channel improve",
+    );
+    expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
+      "when the brief names that split",
     );
   });
 });

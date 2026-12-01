@@ -6,8 +6,10 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   agentStreamOutcome,
+  adapterAuthError,
   adapterInstructions,
   assertImplementAllowed,
+  cursorLooksLoggedOut,
   IMPLEMENT_SANDBOX_CAP,
   implementPrompt,
   improvePrompt,
@@ -75,6 +77,18 @@ describe("implement lock", () => {
   it("manual adapter always succeeds; Cursor needs a product repo", async () => {
     await expect(launchAdapter("manual", null, "brief.md")).resolves.toMatchObject({ ok: true });
     await expect(launchAdapter("cursor", null, "brief.md")).resolves.toMatchObject({ ok: false });
+  });
+
+  it("detects a logged-out Cursor agent before launch", () => {
+    expect(cursorLooksLoggedOut("Not logged in")).toBe(true);
+    expect(cursorLooksLoggedOut("Unauthorized. Please log in.")).toBe(true);
+    expect(cursorLooksLoggedOut("Logged in as test@example.test")).toBe(false);
+    expect(
+      adapterAuthError("cursor", "/tmp/invoice-desk", {
+        resolveBin: () => "/fake/cursor",
+        agentStatus: () => "Not logged in",
+      }),
+    ).toMatch(/agent login/);
   });
 
   it("puts the brief path in the Cursor agent prompt", () => {
@@ -503,7 +517,9 @@ describe("implement lock", () => {
       settleMs: 0,
     });
     expect(launched.ok).toBe(false);
+    expect(launched.message).toContain("not logged in");
     expect(launched.message).toContain('"/fake/cursor" agent login');
+    expect(launched.message).toContain("then try again");
     expect(calls).toEqual([]);
   });
 });

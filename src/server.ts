@@ -15,7 +15,7 @@ import {
   ImproveReviewPendingError,
   rejectImproveReview,
 } from "./improve-review.js";
-import type { LaunchAdapterResult } from "./implement.js";
+import { adapterAuthError, type LaunchAdapterResult } from "./implement.js";
 import { inspectProductRepo, needsStackChoice, recordProjectSetup, recordStack, UnknownStackError } from "./stack.js";
 import { adapterDisplayName, parseAdapterId } from "./adapter.js";
 import { pipelineView, sectionCatalog } from "./stages.js";
@@ -228,6 +228,14 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
       }
       const body = await readJson(req);
       const adapter = parseAdapterId(body["adapter"]) ?? "cursor";
+      if (adapter !== "manual") {
+        const repo = await inspectProductRepo(state.pack.root);
+        const blocked = adapterAuthError(adapter, repo.root);
+        if (blocked) {
+          sendJson(res, { ...(await snapshot(state)), error: blocked }, 409);
+          return;
+        }
+      }
       try {
         const written = await writeImproveBrief(state.pack, state.last);
         state.last = written.result;
@@ -365,6 +373,10 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
           return;
         }
         pushActivity(state, launched.message, launched.result.health.build.state === "failed" ? "error" : "ok");
+        if (launched.launch && !launched.launch.ok) {
+          sendJson(res, { ...(await snapshot(state)), error: launched.message }, 409);
+          return;
+        }
         await sendJson(res, { ...(await snapshot(state)), message: launched.message });
       } catch (err) {
         sendJson(
@@ -588,6 +600,10 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
         });
         state.last = started.result;
         pushActivity(state, started.message, started.launch?.ok === false ? "error" : "ok", "author");
+        if (started.launch && !started.launch.ok) {
+          sendJson(res, { ...(await snapshot(state)), error: started.message }, 409);
+          return;
+        }
         if (started.launch?.finished) {
           state.busy = "author";
           state.authorLaunch = started.launch;

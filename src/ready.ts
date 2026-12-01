@@ -196,8 +196,8 @@ export function evaluateReady(input: {
         line: useCase.line,
         noul: answer.noul,
         yesMeansPass: false,
-        blockerMessage: `${useCase.id} contradicts the matrix for ${useCase.actor} (noul ${fmt(answer.noul)}).`,
-        nitMessage: `${useCase.id} may contradict the matrix (noul ${fmt(answer.noul)}).`,
+        blockerMessage: `${useCase.id} contradicts the matrix for ${useCase.actor} (noul ${fmt(answer.noul)}). Contradiction pass is ${NOUL_FAIL} or below; do not try to raise this number.`,
+        nitMessage: `${useCase.id} may contradict the matrix (noul ${fmt(answer.noul)}). Contradiction pass is ${NOUL_FAIL} or below; do not try to raise this number.`,
       });
     }
 
@@ -232,7 +232,7 @@ export function evaluateReady(input: {
           id: "ready.pack-gate",
           kind: "pack_gate",
           severity: "blocker",
-          message: `Pack noul ${fmt(pack.noul)} is below the ${NOUL_PASS} gate. Not safe to hand to a coding agent.`,
+          message: `Pack noul ${fmt(pack.noul)} is below the ${NOUL_PASS} gate (pack.agent-ready, not an average). Not safe to hand to a coding agent.`,
           noul: pack.noul,
         });
       }

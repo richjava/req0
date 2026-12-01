@@ -53,7 +53,7 @@ Space: `--space-1` … `--space-6` (4px grid). Radius: 8px controls, 12px panels
 | `.topbar` / `.logo-horiz` / `.home-btn` / `.btn-primary` / `.btn-secondary` / `.cta` | Header: wordmark is home, pack copy, primary action. CTAs use an icon + label. Action hints sit on hover (`data-hint`), not beside the button |
 | `.pack-home` / `.pack-list` / `.pack-row` / `.pack-meter` | Requirement list home. Row meters use `data-tone` idle / draft / ok / bad / progress |
 | `.context-menu` / `.context-menu-item` / `.context-menu-danger` | Right-click menu on a list row. Delete is the only item |
-| `.confirm-dialog` | Modal confirm chrome. Ignore (Yes/No/Cancel), Delete (Cancel + danger Confirm), and Stop-and-discard unanswered questions |
+| `.confirm-dialog` | Modal confirm chrome. Ignore (Yes/No/Cancel), Delete (Cancel + danger Confirm), Stop-and-discard unanswered questions, and agent-not-logged-in |
 | `.pill-btn` | Stage CTAs (Check, Implement, Prove, Stop). Same `.cta` treatment as the header. Stop is a secondary pill. `.cta-danger` is Reject and Delete in a confirm dialog |
 | `.stack-gate` / `.stack-choice` | First-run setup: coding choice (manual / Cursor / Copilot) then stack when the repo is empty. Choice cards are reused for agent questions |
 | `.list-row` | Spec sections, findings, activity |
