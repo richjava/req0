@@ -7,6 +7,7 @@ import {
   applyImproveReviewGate,
   beginImproveReview,
   evaluateImproveReview,
+  finishImproveIfUnchanged,
   ImproveLintError,
   ImproveReviewPendingError,
   lintImproveDiff,
@@ -41,6 +42,20 @@ describe("improve review", () => {
     expect(review?.files[0]?.hunks[0]?.lines.some((line) => line.kind === "add" && line.text.includes("changed"))).toBe(
       true,
     );
+  });
+
+  it("clears the snapshot when the writer exits with no change", async () => {
+    const paths = await tmpPack();
+    await beginImproveReview(paths, { turn: "patch" });
+    expect(await finishImproveIfUnchanged(paths)).toBe(true);
+    expect(await evaluateImproveReview(paths)).toBeNull();
+  });
+
+  it("keeps a question-turn snapshot when requirement.md is unchanged", async () => {
+    const paths = await tmpPack();
+    await beginImproveReview(paths, { turn: "questions" });
+    expect(await finishImproveIfUnchanged(paths)).toBe(false);
+    expect(await evaluateImproveReview(paths)).not.toBeNull();
   });
 
   it("accept keeps the patch and reject restores the snapshot", async () => {

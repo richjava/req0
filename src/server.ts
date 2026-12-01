@@ -12,6 +12,7 @@ import {
   acceptImproveReview,
   applyImproveReviewGate,
   evaluateImproveReview,
+  finishImproveIfUnchanged,
   ImproveLintError,
   ImproveQuestionTurnError,
   ImproveReviewPendingError,
@@ -839,6 +840,8 @@ async function runImproveWait(state: AppState, launch: LaunchAdapterResult): Pro
     if (launch.finished) await launch.finished;
     if (state.pack && isOpenQuestions(await readAgentQuestions(state.pack))) {
       pushActivity(state, AGENT_QUESTIONS_WAITING);
+    } else if (state.pack && (await finishImproveIfUnchanged(state.pack))) {
+      pushActivity(state, "The writer made no change.");
     }
   } catch (err) {
     pushActivity(state, err instanceof Error ? err.message : "Improve failed.", "error");
@@ -854,6 +857,8 @@ async function runImprove(state: AppState, pack: PackPaths, adapter: AdapterId):
     if (launched.finished) await launched.finished;
     if (isOpenQuestions(await readAgentQuestions(pack))) {
       pushActivity(state, AGENT_QUESTIONS_WAITING);
+    } else if (await finishImproveIfUnchanged(pack)) {
+      pushActivity(state, "The writer made no change.");
     }
   } catch (err) {
     pushActivity(state, err instanceof Error ? err.message : "Improve failed.", "error");

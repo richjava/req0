@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { compileMarkdown } from "./compile.js";
-import { foreignControls, grammarViolations } from "./grammar-check.js";
+import { coverageGaps, foreignControls, grammarViolations } from "./grammar-check.js";
 import type { SpecAst } from "./types.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -100,6 +100,64 @@ describe("grammarViolations", () => {
     expect(grammarViolations(spec)[0]).toMatchObject({ specId: "UC-020", kind: "choose-denied" });
   });
 
+  it("does not split a Creator opening the Developer profile on an allowed own-account screen", () => {
+    const spec: SpecAst = {
+      ...account,
+      optional: {},
+      useCases: [
+        {
+          id: "UC-003",
+          title: "Creator opens Developer profile",
+          actor: "Creator",
+          preconditions: "Logged in as a verified creator",
+          steps: ["Choose view-own-account"],
+          outcome: "The Developer profile is shown.",
+          line: 70,
+        },
+      ],
+      matrix: {
+        roles: ["Visitor", "Creator", "Developer"],
+        actions: [
+          {
+            id: "view-own-account",
+            permissions: { Visitor: "deny", Creator: "allow", Developer: "allow" },
+            line: 80,
+          },
+        ],
+      },
+    };
+    expect(grammarViolations(spec)).toEqual([]);
+  });
+
+  it("splits when the actor is denied opening the other role", () => {
+    const spec: SpecAst = {
+      ...account,
+      optional: {},
+      useCases: [
+        {
+          id: "UC-003",
+          title: "Visitor opens Developer profile",
+          actor: "Visitor",
+          preconditions: "Not logged in",
+          steps: ["Look for view-developer-profile"],
+          outcome: "The Developer profile is shown.",
+          line: 70,
+        },
+      ],
+      matrix: {
+        roles: ["Visitor", "Developer"],
+        actions: [
+          {
+            id: "view-developer-profile",
+            permissions: { Visitor: "deny", Developer: "allow" },
+            line: 80,
+          },
+        ],
+      },
+    };
+    expect(grammarViolations(spec)[0]).toMatchObject({ specId: "UC-003", kind: "outcome-role", split: true });
+  });
+
   it("accepts the golden invoice hide use cases", async () => {
     const markdown = await readFile(
       path.join(repoRoot, "docs/requirements/invoice-approval/requirement.md"),
@@ -109,6 +167,34 @@ describe("grammarViolations", () => {
     expect(spec).not.toBeNull();
     expect(grammarViolations(spec!)).toEqual([]);
     expect(foreignControls(spec!)).toEqual([]);
+  });
+});
+
+describe("coverageGaps", () => {
+  it("names a business rule that has no use case", () => {
+    const spec: SpecAst = {
+      ...account,
+      businessRules: [
+        ...account.businessRules,
+        {
+          id: "BR-001",
+          title: "Verified identity shows the developer profile",
+          statement: "A verified creator must see the developer profile.",
+          observable: "The developer profile is visible.",
+          line: 12,
+        },
+      ],
+    };
+    expect(coverageGaps(spec).some((gap) => gap.specId === "BR-001")).toBe(true);
+  });
+
+  it("treats a matching approve rule and use case as covered", async () => {
+    const markdown = await readFile(
+      path.join(repoRoot, "docs/requirements/invoice-approval/requirement.md"),
+      "utf8",
+    );
+    const spec = compileMarkdown("invoice-approval", markdown).spec;
+    expect(coverageGaps(spec!)).toEqual([]);
   });
 });
 

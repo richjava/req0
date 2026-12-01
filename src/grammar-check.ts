@@ -21,6 +21,12 @@ export type NamedControl = {
   label: string;
 };
 
+export type CoverageGap = {
+  specId: string;
+  kind: "rule-without-use-case" | "role-without-use-case";
+  message: string;
+};
+
 const STEP_CHOOSE = /^Choose\s+(.+)$/i;
 const STEP_LOOK = /^Look for\s+(.+)$/i;
 const HIDE_LANGUAGE = /\b(absent|disabled|not available|hidden|must not|cannot|may not)\b/i;
@@ -71,6 +77,13 @@ const TOKEN_STOP = new Set([
   "packs",
   "scope",
   "related",
+  "identity",
+  "identities",
+  "shows",
+  "shown",
+  "visible",
+  "see",
+  "sees",
 ]);
 const GLOSSARY_STOP = new Set([
   "Tests",
@@ -89,6 +102,27 @@ const GLOSSARY_STOP = new Set([
   "Entities",
   "Definitions",
 ]);
+
+export function coverageGaps(spec: SpecAst): CoverageGap[] {
+  const gaps: CoverageGap[] = [];
+  for (const rule of spec.businessRules) {
+    if (spec.useCases.some((useCase) => coversRule(spec, rule, useCase))) continue;
+    gaps.push({
+      specId: rule.id,
+      kind: "rule-without-use-case",
+      message: `${rule.id} has no use case.`,
+    });
+  }
+  for (const role of spec.matrix.roles) {
+    if (spec.useCases.some((useCase) => useCase.actor === role)) continue;
+    gaps.push({
+      specId: role,
+      kind: "role-without-use-case",
+      message: `Role ${role} has no use case.`,
+    });
+  }
+  return gaps;
+}
 
 export function grammarViolations(spec: SpecAst): GrammarViolation[] {
   const found: GrammarViolation[] = [];
@@ -250,9 +284,44 @@ function outcomeOtherRole(spec: SpecAst, useCase: UseCase): string | null {
   for (const role of spec.matrix.roles) {
     if (role === useCase.actor) continue;
     const pattern = new RegExp(`\\b${escapeRegExp(role)}\\b`);
-    if (pattern.test(outcome)) return role;
+    if (!pattern.test(outcome)) continue;
+    if (!actorDeniedOpeningRole(spec, useCase.actor, role)) continue;
+    return role;
   }
   return null;
+}
+
+function actorDeniedOpeningRole(spec: SpecAst, actor: string, role: string): boolean {
+  const roleNorm = normalize(role);
+  return spec.matrix.actions.some((action) => {
+    if (action.permissions[actor] !== "deny") return false;
+    const id = normalize(action.id);
+    return id.includes(roleNorm);
+  });
+}
+
+function coversRule(spec: SpecAst, rule: BusinessRule, useCase: UseCase): boolean {
+  if (normalize(rule.title) && normalize(rule.title) === normalize(useCase.title)) return true;
+  const observableTokens = distinctiveTokens(rule.observable, spec);
+  const stepTokens = distinctiveTokens(useCase.steps.join(" "), spec);
+  if (tokenSetsRelated(observableTokens, stepTokens)) return true;
+  const ruleTokens = distinctiveTokens(`${rule.title} ${rule.statement} ${rule.observable}`, spec);
+  const useCaseTokens = distinctiveTokens(
+    `${useCase.title} ${useCase.preconditions} ${useCase.steps.join(" ")} ${useCase.outcome}`,
+    spec,
+  );
+  let related = 0;
+  for (const token of ruleTokens) {
+    if ([...useCaseTokens].some((other) => token === other || relatedToken(token, other))) related += 1;
+  }
+  return related >= 2;
+}
+
+function tokenSetsRelated(left: Set<string>, right: Set<string>): boolean {
+  for (const token of left) {
+    if ([...right].some((other) => token === other || relatedToken(token, other))) return true;
+  }
+  return false;
 }
 
 function distinctiveTokens(text: string, spec: SpecAst): Set<string> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextImproveMove } from "./improve-move.js";
+import { constraintFromAnswers, nextImproveMove } from "./improve-move.js";
 import type { ReadyMeter, SpecAst } from "./types.js";
 
 const spec: SpecAst = {
@@ -88,5 +88,56 @@ describe("nextImproveMove", () => {
     if (move.kind !== "patch") return;
     expect(move.patch).toBe("constraint");
     expect(move.constraint?.optionId).toBe("identity-only");
+  });
+
+  it("leaves the identity-only strip once those labels are gone", () => {
+    const stripped: SpecAst = {
+      ...spec,
+      optional: { "Out of scope": spec.optional["Out of scope"] ?? "", Definitions: "Identity" },
+      useCases: [spec.useCases[0]!],
+      matrix: {
+        roles: ["Visitor", "Creator"],
+        actions: [{ id: "register-account", permissions: { Visitor: "allow", Creator: "deny" }, line: 4 }],
+      },
+    };
+    const move = nextImproveMove({
+      spec: stripped,
+      ready: ready(),
+      constraint: {
+        at: "2026-12-01T00:00:00.000Z",
+        optionId: "identity-only",
+        text: "Identity screens only. Remove Apply from the glossary, rules, use cases, and matrix.",
+        controls: ["Apply"],
+      },
+    });
+    expect(move.kind).toBe("patch");
+    if (move.kind !== "patch") return;
+    expect(move.patch).not.toBe("constraint");
+    expect(move.patch).toBe("completeness");
+    expect(move.addUseCase).toBe(true);
+    expect(move.gap?.specId).toMatch(/BR-001|Creator/);
+  });
+
+  it("does not tell the writer to restore a Developer profile", () => {
+    const constraint = constraintFromAnswers(
+      {
+        version: 1,
+        channel: "improve",
+        status: "answered",
+        at: "2026-12-01T00:00:00.000Z",
+        questions: [
+          {
+            id: "scope-ownership",
+            prompt: "What does this pack own?",
+            kind: "choice",
+            required: true,
+            answer: { optionId: "identity-only" },
+          },
+        ],
+      },
+      { at: "2026-12-01T00:00:00.000Z", text: "", pending: true, controls: ["Apply"] },
+    );
+    expect(constraint.text).toContain("Identity screens only");
+    expect(constraint.text).not.toMatch(/Developer profile/i);
   });
 });

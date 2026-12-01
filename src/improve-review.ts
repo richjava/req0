@@ -167,6 +167,16 @@ export async function acceptImproveReview(paths: PackPaths): Promise<void> {
   await clearImproveSnapshot(paths);
 }
 
+export async function finishImproveIfUnchanged(paths: PackPaths): Promise<boolean> {
+  const snapshot = await readImproveSnapshot(paths);
+  if (!snapshot || snapshot.turn === "questions") return false;
+  const review = await evaluateImproveReview(paths);
+  if (!review || review.files.length > 0) return false;
+  await clearImprovePending(paths);
+  await clearImproveSnapshot(paths);
+  return true;
+}
+
 export async function rejectImproveReview(paths: PackPaths): Promise<void> {
   const snapshot = await readImproveSnapshot(paths);
   if (!snapshot) {

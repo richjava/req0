@@ -185,6 +185,25 @@ describe("improve pass", () => {
     expect(brief.split("UC-001").length).toBeGreaterThan(2);
   });
 
+  it("does not tell an identity-only strip to restore a Developer profile", () => {
+    const brief = emitImproveBrief({
+      spec,
+      ready: ready([completeness]),
+      move: {
+        kind: "patch",
+        patch: "constraint",
+        constraint: {
+          at: "2026-12-01T00:00:00.000Z",
+          optionId: "identity-only",
+          text: "Identity screens only. Remove Apply from the glossary, rules, use cases, and matrix.",
+          controls: ["Apply"],
+        },
+      },
+    });
+    expect(brief).toContain("Remove Apply");
+    expect(brief).not.toMatch(/Developer profile/i);
+  });
+
   it("refuses Improve when Ready", () => {
     expect(() =>
       assertImproveAllowed(ready([], { state: "ready", reason: "passed", packNoul: 0.29, findings: [] })),

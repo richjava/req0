@@ -90,12 +90,12 @@ export function emitImproveBrief(input: {
     "## Grammar",
     "",
     ...contradictionRuleLines(),
-    "Edit only the use case this brief names. You may add the next UC-NNN only when this brief names a split. Then stop.",
+    "Edit only the use case this brief names. You may add the next UC-NNN only when this brief names a split or a coverage gap. Then stop.",
     "Do not rewrite a rule Observable whose noul is already at or above 0.75.",
     "",
   );
 
-  if (move.violation || move.finding) {
+  if (move.violation || move.gap || move.finding) {
     lines.push("## Named work", "");
     if (move.violation) {
       lines.push(`- ${move.violation.specId}: ${move.violation.message}`);
@@ -104,6 +104,13 @@ export function emitImproveBrief(input: {
       }
       lines.push("");
       lines.push(...excerptForFinding({ specId: move.violation.specId } as ReadyFinding, spec));
+    } else if (move.gap) {
+      lines.push(`- ${move.gap.specId}: ${move.gap.message}`);
+      if (move.addUseCase) {
+        lines.push(`- Add ${nextUseCase} so ${move.gap.specId} has a use case. Do not invent any other ID.`);
+      }
+      lines.push("");
+      lines.push(...excerptForFinding({ specId: move.gap.specId }, spec));
     } else if (move.finding) {
       lines.push(`- ${move.finding.specId ?? move.finding.id}: ${move.finding.message}`);
       lines.push("");
@@ -143,7 +150,9 @@ export function emitImproveBrief(input: {
     "- Do not write derived/agent-questions.json.",
     move.split
       ? `- You may add ${nextUseCase} because this brief names a split. Do not add ${nextRule} or any other ID.`
-      : `- Do not add ${nextRule} or ${nextUseCase}. This brief does not name a split.`,
+      : move.addUseCase
+        ? `- You may add ${nextUseCase} because this brief names a coverage gap. Do not add ${nextRule} or any other ID.`
+        : `- Do not add ${nextRule} or ${nextUseCase}. This brief does not name a split.`,
     "- Do not implement the product app.",
     "- Stop after the patch so the owner can review the diff, then Check with Jev. Do not Check yourself.",
     "",
@@ -165,7 +174,6 @@ function thisTurnLines(
   if (move.patch === "constraint" && move.constraint?.optionId === "identity-only") {
     return [
       `Remove ${names ?? "the foreign controls"} from the glossary, rules, use cases, and matrix.`,
-      "Restore the Developer profile outcome on UC-003 so BR-001 has a use case, if that rule still has none.",
       "Do not rewrite other use cases except to drop those controls. Then stop.",
     ];
   }
@@ -194,6 +202,13 @@ function thisTurnLines(
   }
   if (move.patch === "rule" && move.finding) {
     return [`Make ${move.finding.specId ?? "this rule"} testable. Then stop.`];
+  }
+  if (move.patch === "completeness" && move.gap) {
+    return [
+      `Add ${nextUseCase} so ${move.gap.specId} has a use case.`,
+      move.gap.message,
+      "Then stop.",
+    ];
   }
   if (move.finding) {
     return [`${move.finding.message} Then stop.`];

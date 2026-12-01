@@ -1,7 +1,7 @@
 import { adapterDisplayName } from "./adapter.js";
 import { createHash } from "node:crypto";
 import { NOUL_FAIL, NOUL_PASS } from "./gates.js";
-import { grammarViolations } from "./grammar-check.js";
+import { coverageGaps, grammarViolations } from "./grammar-check.js";
 import { improveAllowed } from "./improve.js";
 import { missingPersonaRoles, type PersonasResult } from "./personas.js";
 import { computeStages, primaryAction } from "./stages.js";
@@ -217,6 +217,7 @@ export function evaluateReady(input: {
       classifyStandardsNoul(findings, {
         id: `ready.${answer.id}`,
         noul: answer.noul,
+        spec: input.spec,
         failMessage: `${answer.id} does not meet the house standard (noul ${fmt(answer.noul)}).`,
         uncertainMessage: `${answer.id} is uncertain against the house standard (noul ${fmt(answer.noul)}).`,
       });
@@ -228,8 +229,7 @@ export function evaluateReady(input: {
         (finding.kind === "untestable_rule" ||
           finding.kind === "matrix_contradiction" ||
           finding.kind === "persona_missing" ||
-          finding.specId === "completeness" ||
-          finding.specId === "usecases-complete"),
+          finding.kind === "standards"),
     );
 
     for (const [id, section] of [
@@ -349,6 +349,7 @@ function classifyStandardsNoul(
   input: {
     id: string;
     noul: number;
+    spec: SpecAst;
     failMessage: string;
     uncertainMessage: string;
   },
@@ -356,15 +357,27 @@ function classifyStandardsNoul(
   if (input.noul >= NOUL_PASS) return;
   const completeness = input.id === "ready.std.pack.completeness";
   const usecases = input.id === "ready.std.document.usecases-complete";
-  if (completeness || usecases) {
+  if (completeness) {
+    const gap = coverageGaps(input.spec)[0];
     findings.push({
       id: input.id,
       kind: "standards",
-      severity: "blocker",
-      message: completeness
-        ? `Pack completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}).`
-        : `Use-case completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}).`,
-      specId: completeness ? "completeness" : "usecases-complete",
+      severity: gap ? "blocker" : "nit",
+      message: gap
+        ? `Pack completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}). ${gap.message}`
+        : `Pack completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}). No missing piece remains in this pack.`,
+      specId: gap?.specId ?? "completeness",
+      noul: input.noul,
+    });
+    return;
+  }
+  if (usecases) {
+    findings.push({
+      id: input.id,
+      kind: "standards",
+      severity: "nit",
+      message: `Use-case completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}).`,
+      specId: "usecases-complete",
       noul: input.noul,
     });
     return;

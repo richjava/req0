@@ -4,9 +4,11 @@ import { NOUL_PASS } from "./gates.js";
 import {
   CONTRADICTION_FALSE,
   CONTRADICTION_TRUE,
+  coverageGaps,
   foreignControls,
   grammarViolations,
   scopeGiveaway,
+  type CoverageGap,
   type GrammarViolation,
   type NamedControl,
 } from "./grammar-check.js";
@@ -34,7 +36,9 @@ export type ImproveMove =
       constraint?: ImproveConstraint | null;
       violation?: GrammarViolation;
       finding?: ReadyFinding;
+      gap?: CoverageGap;
       split?: boolean;
+      addUseCase?: boolean;
     };
 
 export type ImproveMovePaths = {
@@ -106,10 +110,14 @@ export function nextImproveMove(input: {
   }
 
   const constraint = answered ? input.constraint : null;
-  if (constraint?.optionId === "identity-only") {
+  if (constraint?.optionId === "identity-only" && constraintControlsPresent(input.spec, constraint.controls)) {
     return { kind: "patch", patch: "constraint", constraint };
   }
-  if (constraint?.optionId === "visibility-only" || constraint?.optionId === "custom" || constraint?.text) {
+  if (
+    constraint?.optionId === "visibility-only" ||
+    constraint?.optionId === "custom" ||
+    (constraint?.text && constraint.optionId !== "identity-only")
+  ) {
     const violation = firstConstraintViolation(input.spec, constraint);
     return {
       kind: "patch",
@@ -131,12 +139,13 @@ export function nextImproveMove(input: {
   const rule = input.ready.findings.find((finding) => finding.kind === "untestable_rule" && finding.severity === "blocker");
   if (rule) return { kind: "patch", patch: "rule", finding: rule };
 
-  const coverage = input.ready.findings.find(
-    (finding) =>
-      finding.severity === "blocker" &&
-      (finding.specId === "completeness" || finding.specId === "usecases-complete"),
-  );
-  if (coverage) return { kind: "patch", patch: "completeness", finding: coverage };
+  const gap = coverageGaps(input.spec)[0];
+  if (gap) {
+    const finding = input.ready.findings.find(
+      (item) => item.specId === gap.specId || item.id === "ready.std.pack.completeness",
+    );
+    return { kind: "patch", patch: "completeness", gap, finding, addUseCase: true };
+  }
 
   const first = input.ready.findings.find((finding) => finding.severity === "blocker");
   return { kind: "patch", patch: "completeness", finding: first };
@@ -186,7 +195,7 @@ export function constraintFromAnswers(
   const names = previous?.controls?.join(", ") ?? "those controls";
   let text = custom ?? previous?.text ?? "";
   if (optionId === "identity-only") {
-    text = `Identity screens only. Remove ${names} from the glossary, rules, use cases, and matrix. Restore a Developer profile outcome on a use case so each identity business rule has a use case.`;
+    text = `Identity screens only. Remove ${names} from the glossary, rules, use cases, and matrix.`;
   } else if (optionId === "visibility-only") {
     text = `Visibility only. This pack may say ${names} are absent for a visitor or an unverified identity. Other packs define those screens. A Look-for of an allow cell stays only where a business rule in this pack names that control absent under this use case's preconditions.`;
   } else if (optionId === "custom" && custom) {
@@ -223,6 +232,25 @@ export function pendingConstraint(controls: NamedControl[], given: string): Impr
 
 export function contradictionRuleLines(): string[] {
   return [`True: ${CONTRADICTION_TRUE}`, `False: ${CONTRADICTION_FALSE}`];
+}
+
+export function constraintControlsPresent(spec: SpecAst, labels: string[] | undefined): boolean {
+  if (!labels?.length) return false;
+  const hay = [
+    ...Object.values(spec.optional),
+    ...spec.businessRules.flatMap((rule) => [rule.title, rule.statement, rule.observable]),
+    ...spec.useCases.flatMap((useCase) => [useCase.title, useCase.preconditions, ...useCase.steps, useCase.outcome]),
+    ...spec.matrix.actions.map((action) => action.id),
+  ].join("\n");
+  return labels.some((label) => {
+    const trimmed = label.trim();
+    if (!trimmed) return false;
+    return new RegExp(`\\b${escapeRegExp(trimmed)}\\b`, "i").test(hay);
+  });
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function completenessNoul(ready: ReadyMeter): number | undefined {

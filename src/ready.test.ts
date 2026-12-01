@@ -239,7 +239,7 @@ describe("evaluateReady", () => {
     expect(ready.state).toBe("ready");
   });
 
-  it("blocks completeness under 0.75 and names that check", () => {
+  it("does not block completeness under 0.75 when no missing piece remains", () => {
     const ready = evaluateReady({
       spec,
       specState: "valid",
@@ -252,10 +252,45 @@ describe("evaluateReady", () => {
         { id: "pack.agent-ready", type: "noul", noul: 0.29 },
       ]),
     });
-    expect(ready.state).toBe("blocked");
-    expect(ready.findings.some((f) => f.specId === "completeness" && f.severity === "blocker")).toBe(true);
+    expect(ready.state).toBe("ready");
+    expect(ready.findings.some((f) => f.id === "ready.std.pack.completeness" && f.severity === "nit")).toBe(true);
     expect(ready.findings.some((f) => f.kind === "pack_gate")).toBe(false);
-    expect(readyBadge(ready)).toBe("Blocked · completeness");
+  });
+
+  it("blocks completeness under 0.75 when a rule has no use case", () => {
+    const gappy: SpecAst = {
+      ...spec,
+      businessRules: [
+        ...spec.businessRules,
+        {
+          id: "BR-002",
+          title: "Verified identity shows the developer profile",
+          statement: "A verified creator must see the developer profile.",
+          observable: "The developer profile is visible.",
+          line: 40,
+        },
+      ],
+    };
+    const ready = evaluateReady({
+      spec: gappy,
+      specState: "valid",
+      personas,
+      hasApiKey: true,
+      jevRun: {
+        specHash: specHash(gappy),
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        answers: [
+          { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
+          { id: "rule.observable.BR-002", type: "noul", noul: 0.9 },
+          { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
+          { id: "std.pack.completeness", type: "noul", noul: 0.49 },
+          { id: "pack.agent-ready", type: "noul", noul: 0.29 },
+        ],
+      },
+    });
+    expect(ready.state).toBe("blocked");
+    expect(ready.findings.some((f) => f.specId === "BR-002" && f.severity === "blocker")).toBe(true);
+    expect(readyBadge(ready)).toBe("Blocked · BR-002");
   });
 
   it("does not block Ready on pack noul when the checklist passes", () => {
@@ -312,10 +347,9 @@ describe("scoreboard", () => {
       personas,
       hasApiKey: true,
       jevRun: run([
-        { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
+        { id: "rule.observable.BR-001", type: "noul", noul: 0.1 },
         { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
         { id: "pack.next-id", type: "choice", choice: "BR-001" },
-        { id: "std.pack.completeness", type: "noul", noul: 0.4 },
         { id: "pack.agent-ready", type: "noul", noul: 0.29 },
       ]),
     });
@@ -323,7 +357,7 @@ describe("scoreboard", () => {
     expect(health.nextAction.id).toBe("improve");
     expect(health.nextAction.label).toBe("Improve it");
     expect(health.stages?.ready).toMatchObject({ id: "improve", enabled: true });
-    expect(health.howThisIsGoing).toMatch(/Improve it: Pack completeness/);
+    expect(health.howThisIsGoing).toMatch(/Improve it: BR-001 is not testable/);
     expect(health.stages?.build.enabled).toBe(false);
   });
 
