@@ -95,13 +95,19 @@ export async function loadStandards(
   return { pack, document };
 }
 
-export function standardsBriefSection(standards: LoadedStandards | null | undefined): string[] {
+export function standardsBriefSection(
+  standards: LoadedStandards | null | undefined,
+  options: { questions?: boolean } = {},
+): string[] {
   if (!standards) return [];
+  const questions = options.questions !== false;
   return [
     "## House standards",
     "",
     "Read both files. Satisfy them in **substance**. Emit **frozen grammar** (the required and optional `##` headings, `BR-NNN` / `UC-NNN`, and matrix `allow`/`deny`). Do not copy these files into the pack. Do not emit headings the compiler rejects.",
-    "If a house rule conflicts with the owner, write `derived/agent-questions.json` and stop. Do not guess.",
+    questions
+      ? "If a house rule conflicts with the owner, write `derived/agent-questions.json` and stop. Do not guess."
+      : "If a house rule conflicts with this brief's named move, follow the brief. Do not guess. Do not write questions.",
     "",
     `- Pack standard: \`${standards.pack.path}\``,
     `- Document standard: \`${standards.document.path}\``,

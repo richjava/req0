@@ -892,9 +892,9 @@ function renderImplementLayout() {
 
 function renderReview() {
   const askingDefine = openQuestions()?.channel === "improve";
-  const review = askingDefine ? null : state.improveReview;
-  const reviewing = Boolean(review);
+  const review = state.improveReview;
   const hasDiff = Boolean(review?.files?.length);
+  const reviewing = Boolean(review) && (!askingDefine || hasDiff);
   if (!askingDefine) {
     els.workspace?.classList.toggle("is-review", reviewing);
     markdownEditor.setHidden(reviewing);
@@ -907,12 +907,20 @@ function renderReview() {
   if (els.workspaceLabel && !askingDefine) {
     els.workspaceLabel.textContent = hasDiff ? "Improve patch" : reviewing ? "Waiting for the patch" : "requirement.md";
   }
+  if (els.workspaceLabel && askingDefine && hasDiff) {
+    els.workspaceLabel.textContent = "Reject the spec patch";
+  }
   const lintOk = review?.lint?.ok !== false;
+  const questionTurn = review?.turn === "questions";
   paintActionButton(els.reviewAccept, {
     id: "review-improve",
     label: "Accept",
-    hint: lintOk ? "Apply the Improve patch to requirement.md." : (review?.lint?.messages ?? []).join(" "),
-    enabled: hasDiff && lintOk && !actionBusy,
+    hint: questionTurn
+      ? "This turn is a question. Reject the spec patch."
+      : lintOk
+        ? "Apply the Improve patch to requirement.md."
+        : (review?.lint?.messages ?? []).join(" "),
+    enabled: hasDiff && lintOk && !actionBusy && !questionTurn,
     primary: true,
     hidden: !reviewing,
   });
@@ -1074,7 +1082,12 @@ function setMeter() {
 
 function readyLabel(ready) {
   if (!ready) return "Not yet";
-  const status = ready.state === "blocked" ? "Blocked" : ready.state === "ready" ? "Clear" : "Not yet";
+  if (ready.state === "blocked") {
+    const first = (ready.findings ?? []).find((finding) => finding.severity === "blocker");
+    if (first?.specId) return `Blocked · ${first.specId}`;
+    return "Blocked";
+  }
+  const status = ready.state === "ready" ? "Clear" : "Not yet";
   if (ready.jevCurrent && typeof ready.packNoul === "number") {
     return `${status} · ${Number(ready.packNoul).toFixed(2)}`;
   }

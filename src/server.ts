@@ -7,12 +7,15 @@ import { implementPack, finishImplement, ignoreBuild, launchImprove, stopImpleme
 import { IgnoreBuildLockedError } from "./ready.js";
 import { ImproveLockedError } from "./improve.js";
 import { applyAuthorGate, AuthorArtifactError, AuthorLockedError } from "./author.js";
+import { nextImproveMove, readImproveConstraint } from "./improve-move.js";
 import {
   acceptImproveReview,
   applyImproveReviewGate,
   evaluateImproveReview,
   ImproveLintError,
+  ImproveQuestionTurnError,
   ImproveReviewPendingError,
+  readImproveSnapshot,
   rejectImproveReview,
 } from "./improve-review.js";
 import { adapterAuthError, type LaunchAdapterResult } from "./implement.js";
@@ -228,7 +231,18 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
       }
       const body = await readJson(req);
       const adapter = parseAdapterId(body["adapter"]) ?? "cursor";
-      if (adapter !== "manual") {
+      const compiled = state.last ?? (await compilePack(state.pack));
+      state.last = compiled;
+      if (!compiled.spec) {
+        sendJson(res, { ...(await snapshot(state)), error: "Improve needs a compiled spec." }, 409);
+        return;
+      }
+      const planned = nextImproveMove({
+        spec: compiled.spec,
+        ready: compiled.health.ready,
+        constraint: await readImproveConstraint(state.pack),
+      });
+      if (planned.kind === "patch" && adapter !== "manual") {
         const repo = await inspectProductRepo(state.pack.root);
         const blocked = adapterAuthError(adapter, repo.root);
         if (blocked) {
@@ -236,8 +250,9 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
           return;
         }
       }
+      let written: Awaited<ReturnType<typeof writeImproveBrief>>;
       try {
-        const written = await writeImproveBrief(state.pack, state.last);
+        written = await writeImproveBrief(state.pack, compiled);
         state.last = written.result;
       } catch (err) {
         sendJson(
@@ -251,8 +266,17 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
         return;
       }
       const pack = state.pack;
-      state.busy = "improve";
       clearActivity(state, "implement");
+      if (written.move === "questions") {
+        pushActivity(state, "Improve is waiting on a scope question.");
+        await sendJson(res, {
+          ...(await snapshot(state)),
+          started: false,
+          message: "Answer the scope question on Define. Improve will not patch until you choose.",
+        });
+        return;
+      }
+      state.busy = "improve";
       pushActivity(state, "Wrote derived/improve-brief.md.");
       if (adapter === "manual") {
         pushActivity(state, "Manual adapter: open the brief in any coding agent.", "ok");
@@ -727,7 +751,14 @@ async function snapshot(state: AppState) {
   } else if (openQuestions && openQuestions.channel !== "author" && !state.implementActivity.some((line) => line.message === AGENT_QUESTIONS_WAITING)) {
     pushActivity(state, AGENT_QUESTIONS_WAITING);
   }
-  let health = state.last ? applyImproveReviewGate(state.last.health, openQuestions ? null : improveReview) : null;
+  const improveSnapshot = state.pack ? await readImproveSnapshot(state.pack) : null;
+  const questionPatch = improveSnapshot?.turn === "questions" && Boolean(improveReview?.files.length);
+  let health = state.last
+    ? applyImproveReviewGate(
+        state.last.health,
+        openQuestions && !questionPatch ? null : improveReview,
+      )
+    : null;
   if (health) health = applyAuthorGate(health, authorRun);
   if (health) health = applyAgentQuestionsGate(health, openQuestions);
   let proofReport = "";
@@ -783,7 +814,11 @@ async function decideImproveReview(state: AppState, res: ServerResponse, decisio
         ...(await snapshot(state)),
         error: err instanceof Error ? err.message : "Improve review failed.",
       },
-      err instanceof ImproveReviewPendingError || err instanceof ImproveLintError ? 409 : 500,
+      err instanceof ImproveReviewPendingError ||
+        err instanceof ImproveLintError ||
+        err instanceof ImproveQuestionTurnError
+        ? 409
+        : 500,
     );
     return;
   }

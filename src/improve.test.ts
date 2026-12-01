@@ -7,10 +7,10 @@ import {
   improveFindings,
   improveHint,
 } from "./improve.js";
+import { nextImproveMove } from "./improve-move.js";
 import { improvePrompt } from "./implement.js";
-import { emitJevPack } from "./jev-pack.js";
 import { applyReadyToHealth } from "./ready.js";
-import type { Health, JevAnswer, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
+import type { Health, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
 
 const spec: SpecAst = {
   requirementId: "invoice-approval",
@@ -42,12 +42,13 @@ const untestable: ReadyFinding = {
   specId: "BR-001",
 };
 
-const packGate: ReadyFinding = {
-  id: "ready.pack-gate",
-  kind: "pack_gate",
+const completeness: ReadyFinding = {
+  id: "ready.std.pack.completeness",
+  kind: "standards",
   severity: "blocker",
-  message: "Pack noul 0.69 is below the 0.75 gate.",
-  noul: 0.69,
+  message: "Pack completeness is 0.49 (pass is 0.75).",
+  specId: "completeness",
+  noul: 0.49,
 };
 
 const nit: ReadyFinding = {
@@ -73,19 +74,19 @@ function ready(findings: ReadyFinding[], extra: Partial<ReadyMeter> = {}): Ready
 }
 
 describe("improve pass", () => {
-  it("includes pack-gate and section nits in one pass", () => {
-    const meter = ready([packGate, nit, untestable], { packNoul: 0.69 });
+  it("allows Improve for checklist blockers, not pack noul", () => {
+    const meter = ready([completeness, nit, untestable], { packNoul: 0.29 });
     expect(improveAllowed(meter)).toBe(true);
     expect(improveFindings(meter).map((finding) => finding.id)).toEqual([
-      "ready.pack-gate",
+      "ready.std.pack.completeness",
       "ready.section",
       "ready.untestable.BR-001",
     ]);
-    expect(improveHint(meter)).toMatch(/0\.75/);
+    expect(improveHint(meter)).toMatch(/completeness/);
   });
 
-  it("hides Improve after Ready when pack noul meets the gate", () => {
-    const meter = ready([nit], { state: "ready", reason: "passed", packNoul: 0.79, jevCurrent: true });
+  it("hides Improve after Ready", () => {
+    const meter = ready([nit], { state: "ready", reason: "passed", packNoul: 0.29, jevCurrent: true });
     expect(improveAllowed(meter)).toBe(false);
   });
 
@@ -104,12 +105,12 @@ describe("improve pass", () => {
   });
 
   it("asks for Check after a pass was accepted, until the next Jev run", () => {
-    const meter = ready([packGate, untestable], {
-      packNoul: 0.69,
-      alreadyImproved: ["ready.pack-gate", "ready.untestable.BR-001", "BR-001"],
+    const meter = ready([completeness, untestable], {
+      packNoul: 0.29,
+      alreadyImproved: ["ready.std.pack.completeness", "ready.untestable.BR-001", "BR-001"],
     });
     expect(improveFindings(meter).map((finding) => finding.id)).toEqual([
-      "ready.pack-gate",
+      "ready.std.pack.completeness",
       "ready.untestable.BR-001",
     ]);
     expect(improveAllowed(meter)).toBe(false);
@@ -129,83 +130,64 @@ describe("improve pass", () => {
     expect(health.stages?.ready.hint).toMatch(/same findings/);
   });
 
-  it("writes Jev answers with pass direction and does not rewrite passing Observables", () => {
-    const pack = emitJevPack(spec);
-    const answers: JevAnswer[] = pack.questions.map((question) => {
-      if (question.id === "usecase.contradicts.UC-001") {
-        return { id: question.id, type: "noul", noul: 0.32 };
-      }
-      if (question.id === "std.pack.completeness") {
-        return { id: question.id, type: "noul", noul: 0.55 };
-      }
-      if (question.id === "std.document.usecases-complete") {
-        return { id: question.id, type: "noul", noul: 0.5 };
-      }
-      if (question.id === "pack.agent-ready") {
-        return { id: question.id, type: "noul", noul: 0.37 };
-      }
-      if (question.id === "rule.observable.BR-001") {
-        return { id: question.id, type: "noul", noul: 0.91 };
-      }
-      if (question.id.startsWith("section.score.")) {
-        return { id: question.id, type: "score", score: 1.7 };
-      }
-      if (question.type === "noul") return { id: question.id, type: "noul", noul: 0.9 };
-      if (question.type === "choice") return { id: question.id, type: "choice", choice: "BR-001" };
-      return { id: question.id, type: "score", score: 2 };
-    });
-    const contradict: ReadyFinding = {
-      id: "ready.contradict.UC-001",
-      kind: "uncertain",
-      severity: "nit",
-      message: "UC-001 may contradict the matrix (noul 0.32).",
-      specId: "UC-001",
-      noul: 0.32,
+  it("names one grammar move and does not list every Jev row", () => {
+    const denied: SpecAst = {
+      ...spec,
+      useCases: [
+        {
+          id: "UC-001",
+          title: "Viewer approves",
+          actor: "Viewer",
+          preconditions: "Logged in",
+          steps: ["Choose Approve"],
+          outcome: "Approved",
+          line: 2,
+        },
+      ],
+      matrix: {
+        roles: ["Manager", "Viewer"],
+        actions: [{ id: "approve-invoice", permissions: { Manager: "allow", Viewer: "deny" }, line: 3 }],
+      },
     };
-    const completeness: ReadyFinding = {
-      id: "ready.std.pack.completeness",
-      kind: "standards",
-      severity: "nit",
-      message: "std.pack.completeness is uncertain.",
-      noul: 0.55,
-    };
+    const meter = ready([
+      {
+        id: "ready.contradict.UC-001",
+        kind: "matrix_contradiction",
+        severity: "blocker",
+        message: "UC-001 Chooses approve-invoice, which Viewer's matrix cell denies.",
+        specId: "UC-001",
+        noul: 0.31,
+      },
+    ]);
+    const move = nextImproveMove({ spec: denied, ready: meter });
+    expect(move.kind).toBe("patch");
+    if (move.kind !== "patch") return;
     const brief = emitImproveBrief({
-      spec,
-      ready: ready([packGate, contradict, completeness], { packNoul: 0.37 }),
+      spec: denied,
+      ready: meter,
+      move,
       standards: {
         pack: { path: "/repo/docs/requirement-standards/pack.md", source: "convention", text: "pack" },
         document: { path: "/repo/docs/requirement-standards/document.md", source: "convention", text: "document" },
       },
-      jevPack: pack,
-      answers,
     });
-    expect(brief).toContain("Opinionated writer pass");
-    expect(brief).toContain("pack.agent-ready noul is 0.37");
-    expect(brief).toContain("not an average");
-    expect(brief.indexOf("usecase.contradicts.UC-001")).toBeLessThan(brief.indexOf("std.pack.completeness"));
-    expect(brief).toContain("Does this contradict the matrix for its Actor?");
-    expect(brief).toContain("Lower is better. Do not try to raise this number.");
-    expect(brief).toContain("noul at or below 0.15");
-    expect(brief).toContain("std.document.usecases-complete");
-    expect(brief).not.toContain("### 1. rule.observable.BR-001");
-    expect(brief).not.toMatch(/Tighten every rule Observable/);
-    expect(brief).not.toMatch(/Rewrite every Outcome/);
-    expect(brief).toContain("\"channel\": \"improve\"");
-    expect(brief).toContain("Next free: BR-002, UC-002");
-    expect(brief).toContain("You may add UC-002 or BR-002");
-    expect(brief).toContain("ready.pack-gate");
-    expect(brief).toContain("one pack pass");
-    expect(brief).toContain("agent-questions.json");
-    expect(brief).not.toContain("Do not invent spec IDs");
-    expect(brief).not.toContain("Do not interview the owner");
-    expect(brief).not.toContain("They never block Ready by themselves.");
+    expect(brief).toContain("One turn, one move");
+    expect(brief).toContain("Fix UC-001 only");
+    expect(brief).toContain("Chooses approve-invoice");
+    expect(brief).toContain("A use case that does not mention the actor's other allow cells is false");
+    expect(brief).not.toContain("Keep those Look-for use cases");
+    expect(brief).not.toContain("pack.agent-ready noul is");
+    expect(brief).not.toContain("\"channel\": \"improve\"");
+    expect(brief).not.toContain("write `derived/agent-questions.json`");
+    expect(brief).toContain("The only write this turn is requirement.md");
+    expect(brief).toContain("Do not write derived/agent-questions.json");
     expect(brief).toContain("docs/requirement-standards/pack.md");
-    expect(brief).toContain("House standards");
+    expect(brief.split("UC-001").length).toBeGreaterThan(2);
   });
 
-  it("refuses Improve when Ready and pack noul is at the gate", () => {
+  it("refuses Improve when Ready", () => {
     expect(() =>
-      assertImproveAllowed(ready([], { state: "ready", reason: "passed", packNoul: 0.75, findings: [] })),
+      assertImproveAllowed(ready([], { state: "ready", reason: "passed", packNoul: 0.29, findings: [] })),
     ).toThrow(ImproveLockedError);
   });
 
@@ -215,10 +197,10 @@ describe("improve pass", () => {
         ready(
           [
             {
-              id: "ready.std.pack.completeness",
+              id: "ready.std.document.overview-intent",
               kind: "standards",
               severity: "nit",
-              message: "std.pack.completeness is uncertain.",
+              message: "overview is uncertain.",
             },
           ],
           { state: "ready", reason: "passed", packNoul: 0.91 },
@@ -227,15 +209,15 @@ describe("improve pass", () => {
     ).toBe(false);
   });
 
-  it("puts the improve brief path in the Cursor prompt", () => {
+  it("puts one-move fences in the Cursor prompt", () => {
     expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
       "/repo/docs/requirements/pack/derived/improve-brief.md",
     );
     expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
-      "agent-questions.json",
+      "Do not write derived/agent-questions.json",
     );
     expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
-      "channel improve",
+      "one move named in the brief",
     );
     expect(improvePrompt("/repo/docs/requirements/pack/derived/improve-brief.md")).toContain(
       "when the brief names that split",

@@ -1,4 +1,5 @@
 import { JEV_CATALOG, SECTION_SCORE_LEVELS } from "./gates.js";
+import { CONTRADICTION_FALSE, CONTRADICTION_TRUE } from "./grammar-check.js";
 import type { LoadedStandards } from "./standards.js";
 import type { JevPack, JevQuestion, SpecAst } from "./types.js";
 
@@ -146,8 +147,8 @@ export function emitJevPack(spec: SpecAst, context: JevPackContext = {}): JevPac
       specId: useCase.id,
       instructions: "Does this contradict the matrix for its Actor?",
       criteria: {
-        true: "A step or outcome asks the actor to do something the Roles & Permissions matrix denies, or forbids something the matrix allows.",
-        false: "The use case stays inside the actor's allow/deny cells.",
+        true: CONTRADICTION_TRUE,
+        false: CONTRADICTION_FALSE,
       },
       state: {
         id: useCase.id,

@@ -15,8 +15,23 @@ import {
   type LaunchAdapterResult,
 } from "./implement.js";
 import { assertFixFromProofAllowed, emitFixFromProofBrief, FixFromProofLockedError } from "./fix-from-proof.js";
-import { assertImproveAllowed, emitImproveBrief, improveFindings } from "./improve.js";
+import {
+  assertImproveAllowed,
+  emitImproveBrief,
+  emitQuestionTurnBrief,
+  improveAllowed,
+  improveFindings,
+} from "./improve.js";
 import { clearImproveLog, readImproveLog, recordImprovePending } from "./improve-log.js";
+import {
+  constraintFromAnswers,
+  nextImproveMove,
+  pendingConstraint,
+  readImproveConstraint,
+  skippedConstraint,
+  writeImproveConstraint,
+  IMPROVE_CONSTRAINT_FILE,
+} from "./improve-move.js";
 import { beginImproveReview, ImproveReviewPendingError, readImproveSnapshot, rejectImproveReview } from "./improve-review.js";
 import { emitImplementBrief } from "./implement-brief.js";
 import {
@@ -103,6 +118,7 @@ import {
   clearAgentQuestions,
   isOpenQuestions,
   readAgentQuestions,
+  roundWasSkipped,
   withOwnerAnswers,
   writeAgentQuestions,
 } from "./agent-questions.js";
@@ -126,6 +142,7 @@ export type PackPaths = {
   fixFromProofBrief: string;
   improveBrief: string;
   improveSnapshot: string;
+  improveConstraint: string;
   improveLog: string;
   buildRun: string;
   runtime: string;
@@ -161,6 +178,7 @@ export function packPaths(root: string): PackPaths {
     fixFromProofBrief: path.join(derived, "fix-from-proof-brief.md"),
     improveBrief: path.join(derived, "improve-brief.md"),
     improveSnapshot: path.join(derived, "improve-snapshot.json"),
+    improveConstraint: path.join(derived, IMPROVE_CONSTRAINT_FILE),
     improveLog: path.join(derived, "improve-log.json"),
     buildRun: path.join(derived, "build-run.json"),
     runtime: path.join(root, RUNTIME_FILE),
@@ -950,29 +968,37 @@ function tailImplementLog(paths: PackPaths): string {
 export async function writeImproveBrief(
   paths: PackPaths,
   compiled?: CompileResult | null,
-): Promise<{ result: CompileResult; brief: string }> {
+): Promise<{ result: CompileResult; brief: string; move: "questions" | "patch" }> {
   if (isOpenQuestions(await readAgentQuestions(paths))) {
     throw new AgentAnswersError("Answer the agent's questions, or Stop, before starting a new Improve.");
   }
   const result = compiled ?? (await compilePack(paths));
   assertImproveAllowed(result.health.ready);
+  if (!result.spec) throw new AgentAnswersError("Improve needs a compiled spec.");
+  const constraint = await readImproveConstraint(paths);
+  const move = nextImproveMove({ spec: result.spec, ready: result.health.ready, constraint });
+  await mkdir(paths.derived, { recursive: true });
+  if (move.kind === "questions") {
+    await writeAgentQuestions(paths, move.round);
+    await writeImproveConstraint(paths, pendingConstraint(move.controls, move.given));
+    const brief = emitQuestionTurnBrief(result.spec);
+    await writeFile(paths.improveBrief, brief, "utf8");
+    await beginImproveReview(paths, { turn: "questions" });
+    return { result, brief, move: "questions" };
+  }
   const findings = improveFindings(result.health.ready);
   const repo = await inspectProductRepo(paths.root);
   const config = repo.root ? await readReq0Config(repo.root) : null;
-  const jevRun = result.spec ? await readJevRun(paths, result.spec) : null;
   const brief = emitImproveBrief({
     spec: result.spec,
     ready: result.health.ready,
-    findings,
+    move,
     standards: await loadStandards(repo.root, config),
-    jevPack: result.jevPack,
-    answers: jevRun?.answers,
   });
-  await mkdir(paths.derived, { recursive: true });
   await writeFile(paths.improveBrief, brief, "utf8");
-  await beginImproveReview(paths);
+  await beginImproveReview(paths, { turn: "patch" });
   if (findings.length) await recordImprovePending(paths, findings);
-  return { result, brief };
+  return { result, brief, move: "patch" };
 }
 
 export async function launchImprove(
@@ -1247,9 +1273,34 @@ export async function answerAgentQuestions(
     };
   }
   if (answered.channel === "improve") {
+    const snapshot = await readImproveSnapshot(paths);
+    if (snapshot) await rejectImproveReview(paths);
+    if (roundWasSkipped(answered)) {
+      const previous = await readImproveConstraint(paths);
+      await writeImproveConstraint(paths, skippedConstraint(previous));
+      await appendSkippedOpenQuestions(paths, answered);
+      return {
+        result: await compilePack(paths),
+        message: "Skipped. The gap is in Open questions. Improve did not start a patch.",
+        channel: "improve",
+      };
+    }
+    const previous = await readImproveConstraint(paths);
+    await writeImproveConstraint(paths, constraintFromAnswers(answered, previous));
+    const compiled = await compilePack(paths);
+    if (compiled.spec && improveAllowed(compiled.health.ready)) {
+      const written = await writeImproveBrief(paths, compiled);
+      const launch = await launchImprove(paths, { adapter: options.adapter, extraPrompt });
+      return {
+        result: written.result,
+        message: launch.message,
+        channel: "improve",
+        launch: launch.ok && launch.finished ? launch : undefined,
+      };
+    }
     const launch = await launchImprove(paths, { adapter: options.adapter, extraPrompt });
     return {
-      result: await compilePack(paths),
+      result: compiled,
       message: launch.message,
       channel: "improve",
       launch: launch.ok && launch.finished ? launch : undefined,
@@ -1302,10 +1353,30 @@ export async function discardAgentQuestions(
 export async function improvePack(
   paths: PackPaths,
   options: { adapter?: AdapterId } = {},
-): Promise<{ result: CompileResult; message: string; brief: string }> {
+): Promise<{ result: CompileResult; message: string; brief: string; move?: "questions" | "patch" }> {
   const written = await writeImproveBrief(paths);
+  if (written.move === "questions") {
+    return {
+      result: written.result,
+      message: "Answer the scope question on Define. Improve will not patch until you choose.",
+      brief: written.brief,
+      move: "questions",
+    };
+  }
   const launch = await launchImprove(paths, options);
-  return { result: written.result, message: launch.message, brief: written.brief };
+  return { result: written.result, message: launch.message, brief: written.brief, move: "patch" };
+}
+
+async function appendSkippedOpenQuestions(paths: PackPaths, round: { questions: { prompt: string }[] }): Promise<void> {
+  const markdown = await readFile(paths.requirement, "utf8");
+  const bullets = round.questions.map((question) => `- ${question.prompt.replace(/\s+/g, " ").trim()} (skipped)`);
+  let next = markdown;
+  if (/^## Open questions\b/m.test(markdown)) {
+    next = markdown.replace(/^## Open questions[^\n]*\n*/m, (heading) => `${heading.trim()}\n\n${bullets.join("\n")}\n`);
+  } else {
+    next = `${markdown.trimEnd()}\n\n## Open questions\n\n${bullets.join("\n")}\n`;
+  }
+  await writeFile(paths.requirement, next, "utf8");
 }
 
 export async function writeRequirement(paths: PackPaths, markdown: string): Promise<CompileResult> {

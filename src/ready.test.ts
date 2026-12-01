@@ -91,13 +91,13 @@ describe("evaluateReady", () => {
         { id: "section.score.roles-permissions", type: "score", score: 2 },
         { id: "pack.next-id", type: "choice", choice: "BR-001" },
         { id: "pack.agent-ready", type: "noul", noul: 0.91 },
-        { id: "std.pack.completeness", type: "noul", noul: 0.05 },
+        { id: "std.pack.completeness", type: "noul", noul: 0.8 },
         { id: "std.document.overview-intent", type: "noul", noul: 0.4 },
       ]),
     });
     expect(ready.state).toBe("ready");
     expect(ready.blockers).toBe(0);
-    expect(ready.nits).toBe(2);
+    expect(ready.nits).toBe(1);
     expect(ready.findings.every((finding) => finding.kind === "standards" && finding.severity === "nit")).toBe(true);
   });
 
@@ -111,7 +111,7 @@ describe("evaluateReady", () => {
         { id: "rule.observable.BR-001", type: "noul", noul: 0.1 },
         { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
         { id: "pack.agent-ready", type: "noul", noul: 0.91 },
-        { id: "std.pack.completeness", type: "noul", noul: 0.05 },
+        { id: "std.document.overview-intent", type: "noul", noul: 0.05 },
       ]),
     });
     expect(ready.state).toBe("blocked");
@@ -179,7 +179,50 @@ describe("evaluateReady", () => {
     expect(ready.findings.some((f) => f.kind === "untestable_rule")).toBe(true);
   });
 
-  it("treats a high contradiction noul as a blocker", () => {
+  it("blocks a mechanically confirmed Choose of a deny cell", () => {
+    const denied: SpecAst = {
+      ...spec,
+      useCases: [
+        {
+          id: "UC-001",
+          title: "Viewer approves",
+          actor: "Viewer",
+          preconditions: "Logged in",
+          steps: ["Choose Approve"],
+          outcome: "Approved",
+          line: 20,
+        },
+      ],
+      matrix: {
+        roles: ["Manager", "Viewer"],
+        actions: [{ id: "approve-invoice", permissions: { Manager: "allow", Viewer: "deny" }, line: 30 }],
+      },
+    };
+    const both = parsePersonasYaml(`personas:
+  Manager:
+    email: manager@example.test
+  Viewer:
+    email: viewer@example.test
+`);
+    const ready = evaluateReady({
+      spec: denied,
+      specState: "valid",
+      personas: both,
+      hasApiKey: true,
+      jevRun: {
+        specHash: specHash(denied),
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        answers: [
+          { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
+          { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.9 },
+          { id: "pack.agent-ready", type: "noul", noul: 0.91 },
+        ],
+      },
+    });
+    expect(ready.findings.some((f) => f.kind === "matrix_contradiction" && f.severity === "blocker")).toBe(true);
+  });
+
+  it("hides a contradiction noul when the mechanical check is clean", () => {
     const ready = evaluateReady({
       spec,
       specState: "valid",
@@ -187,14 +230,16 @@ describe("evaluateReady", () => {
       hasApiKey: true,
       jevRun: run([
         { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
-        { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.9 },
-        { id: "pack.agent-ready", type: "noul", noul: 0.91 },
+        { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.32 },
+        { id: "pack.agent-ready", type: "noul", noul: 0.29 },
       ]),
     });
-    expect(ready.findings.some((f) => f.kind === "matrix_contradiction")).toBe(true);
+    expect(ready.findings.some((f) => f.kind === "matrix_contradiction")).toBe(false);
+    expect(ready.findings.some((f) => f.kind === "pack_gate")).toBe(false);
+    expect(ready.state).toBe("ready");
   });
 
-  it("treats pack noul below 0.75 as a blocker", () => {
+  it("blocks completeness under 0.75 and names that check", () => {
     const ready = evaluateReady({
       spec,
       specState: "valid",
@@ -203,14 +248,17 @@ describe("evaluateReady", () => {
       jevRun: run([
         { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
         { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
-        { id: "pack.agent-ready", type: "noul", noul: 0.74 },
+        { id: "std.pack.completeness", type: "noul", noul: 0.49 },
+        { id: "pack.agent-ready", type: "noul", noul: 0.29 },
       ]),
     });
-    expect(ready.findings.some((f) => f.kind === "pack_gate")).toBe(true);
-    expect(ready.findings[0]?.severity).toBe("blocker");
+    expect(ready.state).toBe("blocked");
+    expect(ready.findings.some((f) => f.specId === "completeness" && f.severity === "blocker")).toBe(true);
+    expect(ready.findings.some((f) => f.kind === "pack_gate")).toBe(false);
+    expect(readyBadge(ready)).toBe("Blocked · completeness");
   });
 
-  it("treats pack noul at or above 0.75 as passing the pack gate", () => {
+  it("does not block Ready on pack noul when the checklist passes", () => {
     const ready = evaluateReady({
       spec,
       specState: "valid",
@@ -219,11 +267,28 @@ describe("evaluateReady", () => {
       jevRun: run([
         { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
         { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
-        { id: "pack.agent-ready", type: "noul", noul: 0.75 },
+        { id: "pack.agent-ready", type: "noul", noul: 0.29 },
       ]),
     });
     expect(ready.state).toBe("ready");
     expect(ready.findings.some((f) => f.kind === "pack_gate")).toBe(false);
+  });
+
+  it("treats a section score at 1.5+ as ready when no checklist item is open", () => {
+    const ready = evaluateReady({
+      spec,
+      specState: "valid",
+      personas,
+      hasApiKey: true,
+      jevRun: run([
+        { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
+        { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
+        { id: "section.score.business-rules", type: "score", score: 1.68 },
+        { id: "pack.agent-ready", type: "noul", noul: 0.29 },
+      ]),
+    });
+    expect(ready.state).toBe("ready");
+    expect(ready.findings.some((f) => f.kind === "section_score")).toBe(false);
   });
 });
 
@@ -250,14 +315,15 @@ describe("scoreboard", () => {
         { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
         { id: "usecase.contradicts.UC-001", type: "noul", noul: 0.04 },
         { id: "pack.next-id", type: "choice", choice: "BR-001" },
-        { id: "pack.agent-ready", type: "noul", noul: 0.4 },
+        { id: "std.pack.completeness", type: "noul", noul: 0.4 },
+        { id: "pack.agent-ready", type: "noul", noul: 0.29 },
       ]),
     });
     const health = applyReadyToHealth(baseHealth(), ready);
     expect(health.nextAction.id).toBe("improve");
     expect(health.nextAction.label).toBe("Improve it");
     expect(health.stages?.ready).toMatchObject({ id: "improve", enabled: true });
-    expect(health.howThisIsGoing).toMatch(/Improve it can raise pack noul/);
+    expect(health.howThisIsGoing).toMatch(/Improve it: Pack completeness/);
     expect(health.stages?.build.enabled).toBe(false);
   });
 

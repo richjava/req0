@@ -44,6 +44,13 @@ describe("emitJevPack", () => {
     expect(String(agentReady?.state.markdown)).toContain("Invoice");
     expect(String(agentReady?.state.housePackStandard)).toContain("context/");
     expect(String(agentReady?.state.houseDocumentStandard)).toContain("hidden acceptance");
+    const contradict = pack.questions.find((q) => q.id === "usecase.contradicts.UC-001");
+    expect(String(contradict?.criteria && !Array.isArray(contradict.criteria) ? contradict.criteria.true : "")).toContain(
+      "Looks for a control whose cell is allow",
+    );
+    expect(String(contradict?.criteria && !Array.isArray(contradict.criteria) ? contradict.criteria.false : "")).toContain(
+      "does not mention the actor's other allow cells is false",
+    );
     const stdTitle = pack.questions.find((q) => q.id === "std.document.title-names-problem");
     expect(stdTitle?.state.markdown).toBeUndefined();
     expect(stdTitle?.state.housePackStandard).toBeUndefined();

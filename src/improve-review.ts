@@ -25,6 +25,15 @@ export class ImproveLintError extends Error {
   }
 }
 
+export class ImproveQuestionTurnError extends Error {
+  readonly code = "improve_question_turn";
+
+  constructor(message = "This turn is a question. Reject the spec patch.") {
+    super(message);
+    this.name = "ImproveQuestionTurnError";
+  }
+}
+
 export const MATRIX_TALK = /\bis allow\b|\bis deny\b|without changing the matrix cell/i;
 
 export type ImproveSnapshotFile = {
@@ -32,9 +41,12 @@ export type ImproveSnapshotFile = {
   content: string | null;
 };
 
+export type ImproveTurn = "questions" | "patch";
+
 export type ImproveSnapshot = {
   at: string;
   files: ImproveSnapshotFile[];
+  turn?: ImproveTurn;
 };
 
 export type ImproveFileDiff = {
@@ -55,6 +67,7 @@ export type ImproveReview = {
   waiting: boolean;
   files: ImproveFileDiff[];
   lint: ImproveLint;
+  turn?: ImproveTurn;
 };
 
 const REVIEW_ABS: Record<(typeof IMPROVE_REVIEW_FILES)[number], (paths: PackPaths) => string> = {
@@ -66,18 +79,25 @@ export async function readImproveSnapshot(paths: PackPaths): Promise<ImproveSnap
   try {
     const raw = JSON.parse(await readFile(paths.improveSnapshot, "utf8")) as ImproveSnapshot;
     if (!raw.at || !Array.isArray(raw.files)) return null;
+    if (raw.turn !== undefined && raw.turn !== "questions" && raw.turn !== "patch") {
+      return { at: raw.at, files: raw.files };
+    }
     return raw;
   } catch {
     return null;
   }
 }
 
-export async function beginImproveReview(paths: PackPaths): Promise<ImproveSnapshot> {
+export async function beginImproveReview(
+  paths: PackPaths,
+  options: { turn?: ImproveTurn } = {},
+): Promise<ImproveSnapshot> {
   if (await readImproveSnapshot(paths)) {
     throw new ImproveReviewPendingError();
   }
   const snapshot: ImproveSnapshot = {
     at: new Date().toISOString(),
+    turn: options.turn ?? "patch",
     files: await Promise.all(
       IMPROVE_REVIEW_FILES.map(async (relative) => ({
         relative,
@@ -109,7 +129,13 @@ export async function evaluateImproveReview(paths: PackPaths): Promise<ImproveRe
       hunks,
     });
   }
-  return { at: snapshot.at, waiting: files.length === 0, files, lint: lintImproveDiff(files) };
+  return {
+    at: snapshot.at,
+    waiting: files.length === 0,
+    files,
+    lint: lintImproveDiff(files),
+    turn: snapshot.turn,
+  };
 }
 
 export function lintImproveDiff(files: ImproveFileDiff[]): ImproveLint {
@@ -130,6 +156,9 @@ export async function acceptImproveReview(paths: PackPaths): Promise<void> {
   const review = await evaluateImproveReview(paths);
   if (!review) {
     throw new ImproveReviewPendingError("No Improve patch to review.");
+  }
+  if (review.turn === "questions") {
+    throw new ImproveQuestionTurnError();
   }
   if (!review.lint.ok) {
     throw new ImproveLintError(review.lint.messages[0] ?? "Improve patch uses matrix talk. Reject it.");
@@ -159,6 +188,19 @@ export async function rejectImproveReview(paths: PackPaths): Promise<void> {
 
 export function applyImproveReviewGate(health: Health, review: ImproveReview | null): Health {
   if (!review || !health.stages) return health;
+  if (review.turn === "questions" && review.files.length > 0) {
+    return {
+      ...health,
+      howThisIsGoing: "This turn is a question. Reject the spec patch.",
+      nextAction: {
+        id: "review-improve",
+        label: "Accept the patch",
+        enabled: false,
+        hint: "The only valid result of a question turn is derived/agent-questions.json.",
+      },
+      stages: gateStages(health.stages, true),
+    };
+  }
   if (review.files.length === 0) {
     return {
       ...health,

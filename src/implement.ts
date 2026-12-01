@@ -129,11 +129,11 @@ export function improvePrompt(briefPath: string): string {
     "Improve this requirement pack from the brief.",
     `Read ${briefPath} and requirement.md.`,
     "Read the house standards listed in the brief. Satisfy them in substance; emit frozen grammar.",
-    "Patch requirement.md only. If the brief asks for a persona, you may also edit fixtures/personas.yaml.",
-    "Follow the Jev answers to move: contradiction noul must fall to 0.15 or below; do not raise it. Do not rewrite Observables that already pass.",
+    "This turn is one move named in the brief. Do that move, then stop.",
+    "The only write this turn is requirement.md. If the brief asks for a persona, you may also edit fixtures/personas.yaml.",
+    "Do not write derived/agent-questions.json.",
     "You may add the next BR-NNN or UC-NNN only when the brief names that split. Otherwise do not invent spec IDs.",
     "Do not implement the product app.",
-    "If a required owner decision is missing, write derived/agent-questions.json with channel improve and stop. Do not guess. Do not patch requirement.md in that same turn.",
     "Stop after the patch so the owner can review the diff, then Check with Jev.",
   ].join(" ");
 }

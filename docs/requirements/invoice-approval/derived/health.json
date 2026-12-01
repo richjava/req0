@@ -8,78 +8,11 @@
     "state": "ready",
     "reason": "passed",
     "blockers": 0,
-    "nits": 8,
+    "nits": 0,
     "nextId": "UC-001",
     "packNoul": 0.79,
     "jevCurrent": true,
-    "findings": [
-      {
-        "id": "ready.contradict.UC-001",
-        "kind": "uncertain",
-        "severity": "nit",
-        "message": "UC-001 may contradict the matrix (noul 0.18). Contradiction pass is 0.15 or below; do not try to raise this number.",
-        "specId": "UC-001",
-        "line": 55,
-        "noul": 0.18
-      },
-      {
-        "id": "ready.contradict.UC-002",
-        "kind": "uncertain",
-        "severity": "nit",
-        "message": "UC-002 may contradict the matrix (noul 0.18). Contradiction pass is 0.15 or below; do not try to raise this number.",
-        "specId": "UC-002",
-        "line": 66,
-        "noul": 0.18
-      },
-      {
-        "id": "ready.contradict.UC-003",
-        "kind": "uncertain",
-        "severity": "nit",
-        "message": "UC-003 may contradict the matrix (noul 0.17). Contradiction pass is 0.15 or below; do not try to raise this number.",
-        "specId": "UC-003",
-        "line": 77,
-        "noul": 0.17
-      },
-      {
-        "id": "ready.contradict.UC-004",
-        "kind": "uncertain",
-        "severity": "nit",
-        "message": "UC-004 may contradict the matrix (noul 0.18). Contradiction pass is 0.15 or below; do not try to raise this number.",
-        "specId": "UC-004",
-        "line": 88,
-        "noul": 0.18
-      },
-      {
-        "id": "ready.contradict.UC-005",
-        "kind": "uncertain",
-        "severity": "nit",
-        "message": "UC-005 may contradict the matrix (noul 0.18). Contradiction pass is 0.15 or below; do not try to raise this number.",
-        "specId": "UC-005",
-        "line": 99,
-        "noul": 0.18
-      },
-      {
-        "id": "ready.section.section.score.business-rules",
-        "kind": "section_score",
-        "severity": "nit",
-        "message": "Business Rules is only partial for a coding agent.",
-        "specId": "Business Rules"
-      },
-      {
-        "id": "ready.section.section.score.use-cases",
-        "kind": "section_score",
-        "severity": "nit",
-        "message": "Use Cases is only partial for a coding agent.",
-        "specId": "Use Cases"
-      },
-      {
-        "id": "ready.section.section.score.roles-permissions",
-        "kind": "section_score",
-        "severity": "nit",
-        "message": "Roles & Permissions is only partial for a coding agent.",
-        "specId": "Roles & Permissions"
-      }
-    ]
+    "findings": []
   },
   "build": {
     "state": "failed",
@@ -123,5 +56,5 @@
       "hint": "Unlock Prove. You will be asked whether implementation succeeded."
     }
   },
-  "howThisIsGoing": "Ready. Zero blockers, 8 nits. Implementation is next."
+  "howThisIsGoing": "Ready. Zero blockers. Implementation is next."
 }

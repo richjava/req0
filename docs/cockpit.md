@@ -27,7 +27,7 @@ Create-pack stays a Start gate. If the product repo has no coding choice yet, th
 
 Display names are **Define / Implement / QA** and Judgment status **Clear**. File keys in `health.json` stay `spec` / `ready` / `build` / `proof`.
 
-House standards live at the product repo (`docs/requirement-standards/pack.md` and `document.md`, or `req0.json` `"standards"`). Spec lists the extra optional headings those docs may use. After Check, standards findings show on Judgment as nits — they do not add a fifth meter and they do not block Implement.
+House standards live at the product repo (`docs/requirement-standards/pack.md` and `document.md`, or `req0.json` `"standards"`). Spec lists the extra optional headings those docs may use. After Check, most standards findings show on Judgment as nits. Pack completeness and use-case completeness under 0.75 are Ready blockers. They do not add a fifth meter.
 
 ## Health meters
 
@@ -36,7 +36,7 @@ A meter that is not born yet reads **Not yet**, never Fail. Graph badges use the
 | File key | Graph / nav | Meaning when set | Born in |
 | --- | --- | --- | --- |
 | `spec` | Spec (under Define) | Empty / Drafting / Valid (grammar only) | Milestone 1 |
-| `ready` | Judgment (under Define) | Not yet / Blocked / **Clear**. After a current Jev run the badge shows pack noul (`Clear · 0.91`). Persona blockers do not need Jev. Jev scores need an API key. Saving `requirement.md` invalidates `jev-run` until Check. | Milestone 2 |
+| `ready` | Judgment (under Define) | Not yet / Blocked / **Clear**. After a current Jev run the badge shows pack noul when Clear (`Clear · 0.91`). When Blocked, the badge names the first failing check (`Blocked · completeness`), not pack noul. Persona blockers do not need Jev. Jev scores need an API key. Saving `requirement.md` invalidates `jev-run` until Check. | Milestone 2 |
 | `build` | Implement | Coding-agent run finished (not “app works”). Hidden when `implement` is false. | Milestone 3 |
 | `proof` | QA | Browser QA vs the pack | Milestone 4 |
 
@@ -51,7 +51,7 @@ Start → Define → Implement → QA → End. Click a graph node to select that
 | Stage | Badge | Button | Enabled when |
 | --- | --- | --- | --- |
 | Spec | Empty / Drafting / Valid | none | compile is on save |
-| Judgment | Not yet / Blocked / Clear + noul | **Check** if no current Jev; **Improve it** if Ready is blocked, pack noul is below 0.75, or a persona is missing; hidden after Ready | Spec Valid; Check needs an API key (fail-closed) |
+| Judgment | Not yet / Blocked / Clear + noul | **Check** if no current Jev; **Improve it** if Ready is blocked or a persona is missing; hidden after Ready | Spec Valid; Check needs an API key (fail-closed) |
 | Implement | Not yet / Planning / Implementing / Succeeded / Failed / Stale. The node is omitted when `req0.json` has `"implement": false` | **Implement** if never succeeded; **Reimplement** if succeeded or stale; **Ignore** if failed; **Stop** while Planning or Implementing | Ready is Ready (`ready.state === "ready"`), and a stack is recorded when the product repo is empty. Implement always **plans first** (Reads `docs/system.md`, writes `derived/implement-plan.md`). Schema questions use the same Continue / Skip as other agent questions. Coding starts after the plan is accepted. Stays running until the stream reports `result`, the process exits, the owner **Stop**s, 3 `ampx sandbox --once` deploys, or 20 minutes. A hung CLI after `result` is killed; that is still Build succeeded. **Ignore** asks whether implementation succeeded: Yes marks Build successful, No leaves it failed, and both unlock Prove |
 | QA | Not yet until a run for this spec (and this build, when Implement is owned); else Passed / Failed / Needs review / Stale | **Prove** first time; **Re-prove** if a run exists or is stale | Ready, `runtime.yaml` parses, and either Build succeeded, implement is off, or the owner Ignored a failed Build |
 
@@ -62,7 +62,7 @@ Proof is stale if the spec hash changed, or — when Implement is owned — the 
 ## Improve it vs Check vs Proof findings
 
 - **Check** asks Jev to judge the spec. Jev does not write `requirement.md`.
-- **Improve it** is a writer: one click writes `derived/improve-brief.md` with the writer rules already in it, then launches the recorded coding agent. The brief lists open Jev answers (question id, instructions, true/false criteria, current noul or score, pass line, and direction) sorted so use-case/matrix contradictions and completeness come first. `pack.agent-ready` is the gate, not an average. Contradiction pass is noul at or below 0.15 — the writer must not raise that number. Observables already at or above 0.75 stay out of the pass. Grammar work may add the next `UC-NNN` / `BR-NNN` when the brief names a split (one actor per use case). Owner decisions (another pack’s behavior, a real trade-off) write `derived/agent-questions.json` with channel `improve` and stop with no patch. After **Accept**, Judgment is **Check** until the next Jev run; Jev findings stay open until their own noul crosses the pass line. After Ready (pack noul at or above 0.75), Improve is hidden — leftover nits are not a second loop. Persona-missing may add `role@example.test` / `test-only-not-production`. Fences: no flipping Choose/Look-for allow/deny, no matrix talk (`is allow` / `is deny`) in Outcomes. After the patch, the canvas shows a unified diff. **Accept** is refused if the diff adds matrix talk. **Reject** restores the snapshot. Then Check. Do not auto-Check. Product-app diffs stay out. Proof findings stay out of Improve it.
+- **Improve it** is one host-chosen move. Req0 decides the move; the agent does not. If pack completeness is under 0.75 and the pack names a control that Out of scope or Related Requirements gives to another pack, Improve writes `derived/agent-questions.json` (at most four questions, recommended option first) and does **not** launch a writer or change `requirement.md`. A skip leaves that gap in Open questions and does not start a patch. After an answer, the next turn is one grammar patch that follows that constraint. The brief names one violation Req0 already found: a Choose of a denied action, a Look-for of an allowed action that no business rule hides for those preconditions, or an outcome screen for a different role. The agent may add the next `UC-NNN` only when the brief names a split. Ready is the checklist, not `pack.agent-ready`: a rule under 0.75, a mechanically confirmed contradiction still above 0.15, completeness under 0.75, or use-case completeness under 0.75. When those pass, Ready opens. A Jev contradiction around 0.32 on a mechanically clean use case is hidden from the writer and does not block. After **Accept**, Judgment is **Check** until the next Jev run. After Ready, Improve is hidden — leftover nits are not a second loop. Persona-missing may add `role@example.test` / `test-only-not-production`. On a question turn, **Accept** stays disabled while `requirement.md` differs from the snapshot; Reject restores it. On a patch turn the only write is `requirement.md`. **Accept** is refused if the diff adds matrix talk. Then Check. Do not auto-Check. Product-app diffs stay out. Proof findings stay out of Improve it.
 - **Proof findings** stay out of Improve it.
 
 ## Reload contract
@@ -81,7 +81,7 @@ After Spec Valid, Judgment’s button is **Check**. Without `TYPESAFE_API_KEY` t
 
 ## Editing
 
-The RO may edit in the cockpit or in the IDE. The editor lives only on **Define**. It defaults to **Preview** (rendered display), with **Edit** (source) and **Split**. A toolbar inserts markdown markers (bold, italic, heading H1–H6, lists, link) into the source — it does not rewrite the frozen grammar. Saving PUTs markdown and recompiles. A current Jev score becomes stale until Check. Spec section rows and Judgment findings switch to Define and jump to the matching heading, line, or spec ID. **Improve it** writes one opinionated brief for all open findings, then shows Accept/Reject on Define.
+The RO may edit in the cockpit or in the IDE. The editor lives only on **Define**. It defaults to **Preview** (rendered display), with **Edit** (source) and **Split**. A toolbar inserts markdown markers (bold, italic, heading H1–H6, lists, link) into the source — it does not rewrite the frozen grammar. Saving PUTs markdown and recompiles. A current Jev score becomes stale until Check. Spec section rows and Judgment findings switch to Define and jump to the matching heading, line, or spec ID. **Improve it** writes one host-chosen move (a scope question, or one named patch), then shows Accept/Reject on Define after a patch.
 
 ## Create
 

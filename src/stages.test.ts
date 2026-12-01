@@ -69,6 +69,9 @@ describe("pipelineView", () => {
       }),
       true,
     );
+    expect(blocked.nodes.find((node) => node.id === "define")?.children?.find((child) => child.id === "judgment")?.badge).toBe(
+      "Blocked",
+    );
     expect(blocked.nodes.find((node) => node.id === "define")?.mark).toBe("block");
     expect(blocked.nodes.find((node) => node.id === "define")?.children?.find((child) => child.id === "judgment")?.mark).toBe(
       "block",

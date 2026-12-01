@@ -1,6 +1,7 @@
 import { adapterDisplayName } from "./adapter.js";
 import { createHash } from "node:crypto";
 import { NOUL_FAIL, NOUL_PASS } from "./gates.js";
+import { grammarViolations } from "./grammar-check.js";
 import { improveAllowed } from "./improve.js";
 import { missingPersonaRoles, type PersonasResult } from "./personas.js";
 import { computeStages, primaryAction } from "./stages.js";
@@ -186,20 +187,50 @@ export function evaluateReady(input: {
       });
     }
 
-    for (const useCase of input.spec.useCases) {
-      const answer = byId.get(`usecase.contradicts.${useCase.id}`);
-      if (!answer || typeof answer.noul !== "number") continue;
-      classifyNoul(findings, {
-        id: `ready.contradict.${useCase.id}`,
+    for (const violation of grammarViolations(input.spec)) {
+      const useCase = input.spec.useCases.find((item) => item.id === violation.specId);
+      const answer = byId.get(`usecase.contradicts.${violation.specId}`);
+      const noul = typeof answer?.noul === "number" ? answer.noul : undefined;
+      if (typeof noul === "number" && noul <= NOUL_FAIL) continue;
+      findings.push({
+        id: `ready.contradict.${violation.specId}`,
         kind: "matrix_contradiction",
-        specId: useCase.id,
-        line: useCase.line,
-        noul: answer.noul,
-        yesMeansPass: false,
-        blockerMessage: `${useCase.id} contradicts the matrix for ${useCase.actor} (noul ${fmt(answer.noul)}). Contradiction pass is ${NOUL_FAIL} or below; do not try to raise this number.`,
-        nitMessage: `${useCase.id} may contradict the matrix (noul ${fmt(answer.noul)}). Contradiction pass is ${NOUL_FAIL} or below; do not try to raise this number.`,
+        severity: "blocker",
+        message:
+          typeof noul === "number"
+            ? `${violation.message} (noul ${fmt(noul)}). Contradiction pass is ${NOUL_FAIL} or below.`
+            : violation.message,
+        specId: violation.specId,
+        line: useCase?.line,
+        noul,
       });
     }
+
+    const choice = byId.get("pack.next-id");
+    if (choice?.choice) nextId = choice.choice;
+
+    const pack = byId.get("pack.agent-ready");
+    if (typeof pack?.noul === "number") packNoul = pack.noul;
+
+    for (const answer of run.answers) {
+      if (!answer.id.startsWith("std.") || typeof answer.noul !== "number") continue;
+      classifyStandardsNoul(findings, {
+        id: `ready.${answer.id}`,
+        noul: answer.noul,
+        failMessage: `${answer.id} does not meet the house standard (noul ${fmt(answer.noul)}).`,
+        uncertainMessage: `${answer.id} is uncertain against the house standard (noul ${fmt(answer.noul)}).`,
+      });
+    }
+
+    const checklistOpen = findings.some(
+      (finding) =>
+        finding.severity === "blocker" &&
+        (finding.kind === "untestable_rule" ||
+          finding.kind === "matrix_contradiction" ||
+          finding.kind === "persona_missing" ||
+          finding.specId === "completeness" ||
+          finding.specId === "usecases-complete"),
+    );
 
     for (const [id, section] of [
       ["section.score.business-rules", "Business Rules"],
@@ -209,6 +240,7 @@ export function evaluateReady(input: {
       const answer = byId.get(id);
       if (!answer || typeof answer.score !== "number") continue;
       if (answer.score >= 2) continue;
+      if (answer.score >= 1.5 && !checklistOpen) continue;
       findings.push({
         id: `ready.section.${id}`,
         kind: "section_score",
@@ -218,33 +250,6 @@ export function evaluateReady(input: {
             ? `${section} is empty for a coding agent.`
             : `${section} is only partial for a coding agent.`,
         specId: section,
-      });
-    }
-
-    const choice = byId.get("pack.next-id");
-    if (choice?.choice) nextId = choice.choice;
-
-    const pack = byId.get("pack.agent-ready");
-    if (typeof pack?.noul === "number") {
-      packNoul = pack.noul;
-      if (pack.noul < NOUL_PASS) {
-        findings.push({
-          id: "ready.pack-gate",
-          kind: "pack_gate",
-          severity: "blocker",
-          message: `Pack noul ${fmt(pack.noul)} is below the ${NOUL_PASS} gate (pack.agent-ready, not an average). Not safe to hand to a coding agent.`,
-          noul: pack.noul,
-        });
-      }
-    }
-
-    for (const answer of run.answers) {
-      if (!answer.id.startsWith("std.") || typeof answer.noul !== "number") continue;
-      classifyStandardsNoul(findings, {
-        id: `ready.${answer.id}`,
-        noul: answer.noul,
-        failMessage: `${answer.id} does not meet the house standard (noul ${fmt(answer.noul)}).`,
-        uncertainMessage: `${answer.id} is uncertain against the house standard (noul ${fmt(answer.noul)}).`,
       });
     }
   }
@@ -349,6 +354,21 @@ function classifyStandardsNoul(
   },
 ): void {
   if (input.noul >= NOUL_PASS) return;
+  const completeness = input.id === "ready.std.pack.completeness";
+  const usecases = input.id === "ready.std.document.usecases-complete";
+  if (completeness || usecases) {
+    findings.push({
+      id: input.id,
+      kind: "standards",
+      severity: "blocker",
+      message: completeness
+        ? `Pack completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}).`
+        : `Use-case completeness is ${fmt(input.noul)} (pass is ${NOUL_PASS}).`,
+      specId: completeness ? "completeness" : "usecases-complete",
+      noul: input.noul,
+    });
+    return;
+  }
   findings.push({
     id: input.id,
     kind: "standards",
@@ -390,14 +410,13 @@ function firstSpecId(findings: ReadyFinding[]): string | undefined {
 }
 
 function nextLine(ready: ReadyMeter): string {
-  if (improveAllowed(ready)) {
-    return typeof ready.packNoul === "number" && ready.packNoul < NOUL_PASS
-      ? `Improve it can raise pack noul above ${NOUL_PASS.toFixed(2)}.`
-      : "Improve it writes one opinionated pass.";
-  }
-  if (ready.nextId) return `Fix ${ready.nextId} next.`;
   const first = ready.findings.find((finding) => finding.severity === "blocker");
-  return first?.message ?? "Fix the blockers.";
+  if (improveAllowed(ready)) {
+    return first ? `Improve it: ${first.message}` : "Improve it writes one move.";
+  }
+  if (first) return first.message;
+  if (ready.nextId) return `Fix ${ready.nextId} next.`;
+  return "Fix the blockers.";
 }
 
 function fmt(noul: number): string {

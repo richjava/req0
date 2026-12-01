@@ -1,12 +1,13 @@
 import { NOUL_FAIL, NOUL_PASS } from "./gates.js";
-import { questionsBriefSection } from "./agent-questions.js";
+import { CONTRADICTION_FALSE, CONTRADICTION_TRUE } from "./grammar-check.js";
+import { contradictionRuleLines, type ImproveMove } from "./improve-move.js";
 import { standardsBriefSection, type LoadedStandards } from "./standards.js";
-import type { JevAnswer, JevPack, JevQuestion, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
+import type { ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
 
 export class ImproveLockedError extends Error {
   readonly code = "improve_gate";
 
-  constructor(message = "Improve it is only when Ready is blocked or pack noul is below 0.75.") {
+  constructor(message = "Improve it is only when Ready is blocked.") {
     super(message);
     this.name = "ImproveLockedError";
   }
@@ -30,16 +31,12 @@ export function improveAllowed(ready: ReadyMeter): boolean {
   if (open.length === 0) return false;
   if (open.some((finding) => finding.kind === "persona_missing")) return true;
   if (ready.jevCurrent !== true) return false;
-  if (ready.state === "blocked") return true;
-  return typeof ready.packNoul === "number" && ready.packNoul < NOUL_PASS;
+  return ready.state === "blocked";
 }
 
 export function improveHint(ready: ReadyMeter): string {
-  if (typeof ready.packNoul === "number" && ready.packNoul < NOUL_PASS) {
-    return `Opinionated pass to raise pack noul above ${NOUL_PASS.toFixed(2)}.`;
-  }
-  const first = improveFindings(ready)[0];
-  return first?.message ?? "Opinionated pass for Ready blockers.";
+  const first = improveFindings(ready).find((finding) => finding.severity === "blocker") ?? improveFindings(ready)[0];
+  return first?.message ?? "One Improve move for the next failing check.";
 }
 
 export function assertImproveAllowed(ready: ReadyMeter): void {
@@ -48,120 +45,105 @@ export function assertImproveAllowed(ready: ReadyMeter): void {
   }
 }
 
+export function emitQuestionTurnBrief(spec: SpecAst | null): string {
+  return [
+    `# Improve: ${spec?.requirementId ?? "requirement"}`,
+    "",
+    "This turn is an owner question. Do not patch requirement.md.",
+    "Req0 already wrote derived/agent-questions.json. That file is the only write this turn.",
+    "",
+  ].join("\n");
+}
+
 export function emitImproveBrief(input: {
   spec: SpecAst | null;
   ready: ReadyMeter;
-  findings?: ReadyFinding[];
+  move: Extract<ImproveMove, { kind: "patch" }>;
   standards?: LoadedStandards | null;
-  jevPack?: JevPack;
-  answers?: JevAnswer[];
 }): string {
-  const findings = sortImproveFindings(input.findings ?? improveFindings(input.ready));
-  const personas = findings.some((finding) => finding.kind === "persona_missing");
-  const noul =
-    typeof input.ready.packNoul === "number" ? input.ready.packNoul.toFixed(2) : "unknown";
-  const ruleIds = input.spec?.businessRules.map((rule) => rule.id) ?? [];
-  const useCaseIds = input.spec?.useCases.map((useCase) => useCase.id) ?? [];
-  const specIds = input.spec ? [...ruleIds, ...useCaseIds, ...input.spec.matrix.roles] : [];
+  const spec = input.spec;
+  const move = input.move;
+  const personas = move.patch === "persona";
+  const ruleIds = spec?.businessRules.map((rule) => rule.id) ?? [];
+  const useCaseIds = spec?.useCases.map((useCase) => useCase.id) ?? [];
   const nextRule = nextNumberedId("BR", ruleIds);
   const nextUseCase = nextNumberedId("UC", useCaseIds);
-  const work = openJevWork(input.jevPack, input.answers);
+  const names = move.constraint?.controls?.join(", ");
+  const blocker = input.ready.findings.find((finding) => finding.severity === "blocker");
 
   const lines = [
-    `# Improve: ${input.spec?.requirementId ?? "requirement"}`,
+    `# Improve: ${spec?.requirementId ?? "requirement"}`,
     "",
-    "Opinionated writer pass. Patch the pack so a coding agent can implement without guessing.",
-    "If a required owner decision is missing, write derived/agent-questions.json with channel improve and stop. Do not guess. Do not patch requirement.md in that same turn.",
-    "",
-    "## Goal",
-    "",
-    `- pack.agent-ready noul is ${noul}. That single answer is the Ready gate, not an average of the other scores. Pass is noul at or above ${NOUL_PASS.toFixed(2)}.`,
-    `- Ready is ${input.ready.state} (${input.ready.blockers} blocker${input.ready.blockers === 1 ? "" : "s"}, ${input.ready.nits} nit${input.ready.nits === 1 ? "" : "s"}).`,
-    `- Move the gate by clearing use-case/matrix contradictions (pass noul at or below ${NOUL_FAIL.toFixed(2)}) and house-standard completeness (pass noul at or above ${NOUL_PASS.toFixed(2)}).`,
-    "- Do not raise contradiction noul. Do not spend the pass rewriting Observables that already pass.",
-    "- Read the house standards. Satisfy them in substance. Emit frozen grammar. Do not copy those files into the pack.",
-    "",
-    "## Jev answers to move",
+    "One turn, one move. Do that move, then stop.",
     "",
   ];
 
-  if (work.length === 0) {
-    lines.push("No open Jev answers below their pass line.", "");
-  } else {
-    for (const [index, item] of work.entries()) {
-      lines.push(`### ${index + 1}. ${item.id}`, "");
-      lines.push(`- Instructions: ${item.instructions}`);
-      for (const line of item.criteriaLines) lines.push(`- ${line}`);
-      lines.push(`- Current: ${item.current}`);
-      lines.push(`- Pass: ${item.pass}`);
-      lines.push(`- Direction: ${item.direction}`, "");
-    }
-  }
-
-  lines.push("## Findings", "");
-  if (findings.length === 0) {
-    lines.push("No open Ready findings.", "");
-  }
-  for (const [index, finding] of findings.entries()) {
-    lines.push(`### ${index + 1}. ${finding.specId ?? finding.id}`, "");
-    lines.push(`- Kind: ${finding.kind}`);
-    lines.push(`- Severity: ${finding.severity}`);
-    if (finding.specId) lines.push(`- Spec id: ${finding.specId}`);
-    if (typeof finding.noul === "number") lines.push(`- Noul: ${finding.noul.toFixed(2)}`);
-    lines.push(`- Message: ${finding.message}`, "");
-    lines.push(...excerptForFinding(finding, input.spec));
+  if (move.constraint?.text) {
+    lines.push("## Owner constraint", "", move.constraint.text, "");
   }
 
   lines.push(
-    "## Work",
+    "## This turn",
     "",
-    "### Grammar",
+    ...thisTurnLines(move, nextUseCase, names),
     "",
-    "One actor per use case. Steps stay inside that actor's matrix column. `Look for …` only for an action that column denies. Outcomes in this pack name only controls this pack defines.",
-    `When a use case mixes actors or ends on another role's screen, split it. You may add ${nextUseCase} or ${nextRule} when this brief names that split. Say which finding the new id clears.`,
-    "Do not rewrite a rule Observable whose `rule.observable.*` noul is already at or above 0.75.",
+    "## Grammar",
     "",
-    "### Owner decision",
-    "",
-    "Behavior owned by another pack, or a real product trade-off, is not a grammar patch. Completeness staying mid-band usually means scope the owner has not decided.",
-    "Write `derived/agent-questions.json` with channel improve and stop. Do not patch `requirement.md` in that same turn.",
-    "",
-    "## Existing spec IDs",
-    "",
-    `Next free: ${nextRule}, ${nextUseCase}. You may add those only to split a mixed-actor use case named above. Do not invent IDs otherwise.`,
+    ...contradictionRuleLines(),
+    "Edit only the use case this brief names. You may add the next UC-NNN only when this brief names a split. Then stop.",
+    "Do not rewrite a rule Observable whose noul is already at or above 0.75.",
     "",
   );
-  if (specIds.length === 0) {
-    lines.push("- (none compiled)", "");
-  } else {
-    for (const id of specIds) lines.push(`- ${id}`);
-    lines.push("");
+
+  if (move.violation || move.finding) {
+    lines.push("## Named work", "");
+    if (move.violation) {
+      lines.push(`- ${move.violation.specId}: ${move.violation.message}`);
+      if (move.split) {
+        lines.push(`- Split: add ${nextUseCase} so each actor keeps their own screen. Do not invent any other ID.`);
+      }
+      lines.push("");
+      lines.push(...excerptForFinding({ specId: move.violation.specId } as ReadyFinding, spec));
+    } else if (move.finding) {
+      lines.push(`- ${move.finding.specId ?? move.finding.id}: ${move.finding.message}`);
+      lines.push("");
+      lines.push(...excerptForFinding(move.finding, spec));
+    }
+  }
+
+  if (blocker && blocker.id !== move.finding?.id && blocker.specId !== move.violation?.specId) {
+    lines.push(
+      "## Ready checklist",
+      "",
+      `- Next failing check after this move: ${blocker.specId ?? blocker.id}. ${blocker.message}`,
+      `- Do not chase pack.agent-ready. Ready opens from the checklist, not that noul.`,
+      "",
+    );
   }
 
   lines.push(
     "## Opinionated rules",
     "",
-    `- Contradiction (usecase.contradicts.*): pass is noul at or below ${NOUL_FAIL.toFixed(2)}. Lower is better. Do not try to raise this number.`,
-    `- Completeness and other house-standard noul questions: pass is at or above ${NOUL_PASS.toFixed(2)}. These nits are not Ready blockers by severity, but they are how pack.agent-ready reaches the gate.`,
+    `- Contradiction pass is noul at or below ${NOUL_FAIL.toFixed(2)}. Lower is better. Do not try to raise this number.`,
+    `- Completeness pass is noul at or above ${NOUL_PASS.toFixed(2)}.`,
     "- `Choose …` is an allow path. `Look for …` is a deny path. Do not invert a use case to match a matrix cell.",
-    "- A matrix allow cell plus a business rule that hides or disables the control is consistent. Keep those Look-for use cases.",
-    "- Do not write matrix talk in Outcome or Entities: no `is allow`, `is deny`, no restating action cells, no `without changing the matrix cell`.",
-    "- Name the exact Choose / Look for / Select controls. State tester preconditions.",
+    `- True: ${CONTRADICTION_TRUE}`,
+    `- False: ${CONTRADICTION_FALSE}`,
+    "- Do not write matrix talk in Outcome or Entities: no `is allow`, `is deny`, no restating action cells.",
     personas
       ? "- Missing persona: prefer asking whether the owner has a real test user. If they do not, add `email: <role-slug>@example.test` and `password: test-only-not-production` in fixtures/personas.yaml."
-      : "- Do not add personas unless a finding is persona_missing.",
-    "- You may edit every section the open Jev answers name. This is one pack pass.",
+      : "- Do not add personas unless this brief is a persona fix.",
     "",
-    ...standardsBriefSection(input.standards),
-    questionsBriefSection({ channel: "improve" }).trimEnd(),
-    "",
+    ...standardsBriefSection(input.standards, { questions: false }),
     "## Fence",
     "",
-    "- Patch `requirement.md` only, then stop — unless you wrote questions and stopped with no patch.",
     personas
-      ? "- At least one finding is a missing persona: you may also edit `fixtures/personas.yaml`."
-      : "- Do not add files except the patch to `requirement.md`.",
-    `- You may add ${nextRule} or ${nextUseCase} only when a Grammar split named above requires it. Do not invent IDs for any other reason.`,
+      ? "- The only write this turn is requirement.md, except you may also edit fixtures/personas.yaml for the missing persona."
+      : "- The only write this turn is requirement.md.",
+    "- Do not write derived/agent-questions.json.",
+    move.split
+      ? `- You may add ${nextUseCase} because this brief names a split. Do not add ${nextRule} or any other ID.`
+      : `- Do not add ${nextRule} or ${nextUseCase}. This brief does not name a split.`,
     "- Do not implement the product app.",
     "- Stop after the patch so the owner can review the diff, then Check with Jev. Do not Check yourself.",
     "",
@@ -170,106 +152,53 @@ export function emitImproveBrief(input: {
   return `${lines.join("\n")}\n`;
 }
 
-export type ImproveJevWork = {
-  id: string;
-  instructions: string;
-  criteriaLines: string[];
-  current: string;
-  pass: string;
-  direction: string;
-};
-
-export function openJevWork(pack: JevPack | undefined, answers: JevAnswer[] | undefined): ImproveJevWork[] {
-  if (!pack?.questions.length || !answers?.length) return [];
-  const byId = new Map(answers.map((answer) => [answer.id, answer]));
-  const items: ImproveJevWork[] = [];
-  for (const question of pack.questions) {
-    const answer = byId.get(question.id);
-    if (!answer || !jevAnswerOpen(question, answer)) continue;
-    items.push(formatJevWork(question, answer));
+function thisTurnLines(
+  move: Extract<ImproveMove, { kind: "patch" }>,
+  nextUseCase: string,
+  names: string | undefined,
+): string[] {
+  if (move.patch === "persona" && move.finding) {
+    return [
+      `Add a persona for ${move.finding.specId ?? "the missing role"}. Then stop.`,
+    ];
   }
-  items.sort((a, b) => jevWorkRank(a.id) - jevWorkRank(b.id) || a.id.localeCompare(b.id));
-  return items;
-}
-
-function jevAnswerOpen(question: JevQuestion, answer: JevAnswer): boolean {
-  if (question.id === "pack.next-id") return false;
-  if (question.id.startsWith("usecase.contradicts.")) {
-    return typeof answer.noul === "number" && answer.noul > NOUL_FAIL;
+  if (move.patch === "constraint" && move.constraint?.optionId === "identity-only") {
+    return [
+      `Remove ${names ?? "the foreign controls"} from the glossary, rules, use cases, and matrix.`,
+      "Restore the Developer profile outcome on UC-003 so BR-001 has a use case, if that rule still has none.",
+      "Do not rewrite other use cases except to drop those controls. Then stop.",
+    ];
   }
-  if (question.type === "score") return typeof answer.score === "number" && answer.score < 2;
-  if (typeof answer.noul === "number") return answer.noul < NOUL_PASS;
-  return false;
-}
-
-function jevWorkRank(id: string): number {
-  if (id.startsWith("usecase.contradicts.")) return 0;
-  if (id === "std.pack.completeness" || id === "std.document.usecases-complete") return 1;
-  if (id.startsWith("std.")) return 2;
-  if (id.startsWith("section.score.")) return 3;
-  if (id === "pack.agent-ready") return 4;
-  if (id.startsWith("rule.observable.")) return 5;
-  return 6;
-}
-
-function formatJevWork(question: JevQuestion, answer: JevAnswer): ImproveJevWork {
-  const criteria = question.criteria;
-  const criteriaLines: string[] = [];
-  if (criteria && !Array.isArray(criteria)) {
-    if (criteria.true) criteriaLines.push(`True: ${criteria.true}`);
-    if (criteria.false) criteriaLines.push(`False: ${criteria.false}`);
-    for (const [key, value] of Object.entries(criteria)) {
-      if (key === "true" || key === "false") continue;
-      criteriaLines.push(`${key}: ${value}`);
-    }
-  } else if (Array.isArray(criteria)) {
-    criteriaLines.push(`Levels: ${criteria.join(" / ")}`);
+  if (move.patch === "constraint" && move.constraint?.optionId === "visibility-only") {
+    return [
+      "Keep a Look-for of an allow cell only where a business rule in this pack names that control absent under this use case's preconditions.",
+      move.violation
+        ? `Fix ${move.violation.specId}: ${move.violation.message}`
+        : "If no such hide rule exists for a Look-for of an allow cell, edit that use case.",
+      "Then stop.",
+    ];
   }
-
-  if (question.id.startsWith("usecase.contradicts.")) {
-    return {
-      id: question.id,
-      instructions: question.instructions,
-      criteriaLines,
-      current: `noul ${fmtNoul(answer.noul)}`,
-      pass: `noul at or below ${NOUL_FAIL.toFixed(2)}`,
-      direction: "Lower is better. Do not try to raise this number.",
-    };
+  if (move.patch === "constraint") {
+    return [
+      "Follow the owner constraint above.",
+      move.violation ? `Then fix this named violation: ${move.violation.message}` : "Do not start a second rewrite.",
+      "Then stop.",
+    ];
   }
-  if (question.type === "score") {
-    return {
-      id: question.id,
-      instructions: question.instructions,
-      criteriaLines,
-      current: `score ${typeof answer.score === "number" ? answer.score.toFixed(2) : "unknown"}`,
-      pass: "score 2 (agent-ready)",
-      direction: "Higher is better. Below 2 is only partial.",
-    };
+  if (move.patch === "grammar" && move.violation) {
+    return [
+      `Fix ${move.violation.specId} only.`,
+      move.violation.message,
+      move.split ? `You may add ${nextUseCase} to split that mixed screen. Then stop.` : "Then stop.",
+    ];
   }
-  return {
-    id: question.id,
-    instructions: question.instructions,
-    criteriaLines,
-    current: `noul ${fmtNoul(answer.noul)}`,
-    pass: `noul at or above ${NOUL_PASS.toFixed(2)}`,
-    direction: "Higher is better.",
-  };
-}
-
-function sortImproveFindings(findings: ReadyFinding[]): ReadyFinding[] {
-  return [...findings].sort((a, b) => findingRank(a) - findingRank(b) || a.id.localeCompare(b.id));
-}
-
-function findingRank(finding: ReadyFinding): number {
-  if (finding.kind === "matrix_contradiction" || finding.id.includes("contradict")) return 0;
-  if (finding.id.includes("std.pack.completeness") || finding.id.includes("std.document.usecases-complete")) {
-    return 1;
+  if (move.patch === "rule" && move.finding) {
+    return [`Make ${move.finding.specId ?? "this rule"} testable. Then stop.`];
   }
-  if (finding.kind === "standards") return 2;
-  if (finding.kind === "section_score") return 3;
-  if (finding.kind === "pack_gate") return 4;
-  if (finding.kind === "untestable_rule") return 5;
-  return 6;
+  if (move.finding) {
+    return [`${move.finding.message} Then stop.`];
+  }
+  return ["Do the named move, then stop."];
 }
 
 export function nextNumberedId(prefix: string, ids: string[]): string {
@@ -281,11 +210,7 @@ export function nextNumberedId(prefix: string, ids: string[]): string {
   return `${prefix}-${String(max + 1).padStart(3, "0")}`;
 }
 
-function fmtNoul(noul: number | undefined): string {
-  return typeof noul === "number" ? noul.toFixed(2) : "unknown";
-}
-
-export function excerptForFinding(finding: ReadyFinding, spec: SpecAst | null | undefined): string[] {
+export function excerptForFinding(finding: Pick<ReadyFinding, "specId">, spec: SpecAst | null | undefined): string[] {
   if (!spec) return [];
   const useCase = spec.useCases.find((item) => item.id === finding.specId);
   if (useCase) {

@@ -106,6 +106,18 @@ describe("improve review", () => {
     expect(health.howThisIsGoing).toBe("Review the Improve patch.");
   });
 
+  it("refuses Accept on a question turn even when requirement.md changed", async () => {
+    const paths = await tmpPack();
+    await beginImproveReview(paths, { turn: "questions" });
+    await writeFile(paths.requirement, after, "utf8");
+    const review = await evaluateImproveReview(paths);
+    expect(review?.turn).toBe("questions");
+    const gated = applyImproveReviewGate(baseHealth(), review);
+    expect(gated.nextAction).toMatchObject({ id: "review-improve", enabled: false });
+    expect(gated.howThisIsGoing).toMatch(/question/);
+    await expect(acceptImproveReview(paths)).rejects.toMatchObject({ code: "improve_question_turn" });
+  });
+
   it("refuses Accept when the patch adds matrix talk", async () => {
     const lint = lintImproveDiff([
       {

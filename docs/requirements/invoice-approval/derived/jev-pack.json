@@ -88,8 +88,8 @@
       "specId": "UC-001",
       "instructions": "Does this contradict the matrix for its Actor?",
       "criteria": {
-        "true": "A step or outcome asks the actor to do something the Roles & Permissions matrix denies, or forbids something the matrix allows.",
-        "false": "The use case stays inside the actor's allow/deny cells."
+        "true": "A step Chooses an action that actor's cell denies, or Looks for a control whose cell is allow and no business rule in this pack states that the control is absent under this use case's preconditions.",
+        "false": "Every Choose is an allow, every Look-for is a deny or a hide that rule states, and the outcome is that actor's screen. A use case that does not mention the actor's other allow cells is false."
       },
       "state": {
         "id": "UC-001",
@@ -115,8 +115,8 @@
       "specId": "UC-002",
       "instructions": "Does this contradict the matrix for its Actor?",
       "criteria": {
-        "true": "A step or outcome asks the actor to do something the Roles & Permissions matrix denies, or forbids something the matrix allows.",
-        "false": "The use case stays inside the actor's allow/deny cells."
+        "true": "A step Chooses an action that actor's cell denies, or Looks for a control whose cell is allow and no business rule in this pack states that the control is absent under this use case's preconditions.",
+        "false": "Every Choose is an allow, every Look-for is a deny or a hide that rule states, and the outcome is that actor's screen. A use case that does not mention the actor's other allow cells is false."
       },
       "state": {
         "id": "UC-002",
@@ -142,8 +142,8 @@
       "specId": "UC-003",
       "instructions": "Does this contradict the matrix for its Actor?",
       "criteria": {
-        "true": "A step or outcome asks the actor to do something the Roles & Permissions matrix denies, or forbids something the matrix allows.",
-        "false": "The use case stays inside the actor's allow/deny cells."
+        "true": "A step Chooses an action that actor's cell denies, or Looks for a control whose cell is allow and no business rule in this pack states that the control is absent under this use case's preconditions.",
+        "false": "Every Choose is an allow, every Look-for is a deny or a hide that rule states, and the outcome is that actor's screen. A use case that does not mention the actor's other allow cells is false."
       },
       "state": {
         "id": "UC-003",
@@ -169,8 +169,8 @@
       "specId": "UC-004",
       "instructions": "Does this contradict the matrix for its Actor?",
       "criteria": {
-        "true": "A step or outcome asks the actor to do something the Roles & Permissions matrix denies, or forbids something the matrix allows.",
-        "false": "The use case stays inside the actor's allow/deny cells."
+        "true": "A step Chooses an action that actor's cell denies, or Looks for a control whose cell is allow and no business rule in this pack states that the control is absent under this use case's preconditions.",
+        "false": "Every Choose is an allow, every Look-for is a deny or a hide that rule states, and the outcome is that actor's screen. A use case that does not mention the actor's other allow cells is false."
       },
       "state": {
         "id": "UC-004",
@@ -196,8 +196,8 @@
       "specId": "UC-005",
       "instructions": "Does this contradict the matrix for its Actor?",
       "criteria": {
-        "true": "A step or outcome asks the actor to do something the Roles & Permissions matrix denies, or forbids something the matrix allows.",
-        "false": "The use case stays inside the actor's allow/deny cells."
+        "true": "A step Chooses an action that actor's cell denies, or Looks for a control whose cell is allow and no business rule in this pack states that the control is absent under this use case's preconditions.",
+        "false": "Every Choose is an allow, every Look-for is a deny or a hide that rule states, and the outcome is that actor's screen. A use case that does not mention the actor's other allow cells is false."
       },
       "state": {
         "id": "UC-005",

@@ -414,9 +414,9 @@ login:
       expect(improved.brief).toContain("Viewer");
       expect(improved.brief).toContain("<role-slug>@example.test");
       expect(improved.brief).toContain("test-only-not-production");
-      expect(improved.brief).toContain("Opinionated writer pass");
+      expect(improved.brief).toContain("One turn, one move");
       const brief = await readFile(paths.improveBrief, "utf8");
-      expect(brief).toContain("persona_missing");
+      expect(brief).toContain("no persona");
       const snap = JSON.parse(await readFile(paths.improveSnapshot, "utf8")) as {
         files: { relative: string; content: string | null }[];
       };

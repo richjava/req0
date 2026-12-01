@@ -167,6 +167,10 @@ export function isOpenQuestions(round: AgentQuestionsRound | null | undefined): 
   return Boolean(round && round.status === "open" && round.questions.length > 0);
 }
 
+export function roundWasSkipped(round: AgentQuestionsRound): boolean {
+  return round.questions.length > 0 && round.questions.every((question) => question.answer?.skipped === true);
+}
+
 export function requiredUnanswered(round: AgentQuestionsRound): AgentQuestion[] {
   return round.questions.filter((question) => question.required && !hasAnswer(question) && !isSkipped(question));
 }

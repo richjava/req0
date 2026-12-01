@@ -1,6 +1,5 @@
 import { adapterDisplayName } from "./adapter.js";
 import { fixFromProofAllowed } from "./fix-from-proof.js";
-import { NOUL_PASS } from "./gates.js";
 import { improveAllowed, improveHint } from "./improve.js";
 import { STACK_CHOICE_HINT } from "./stack.js";
 import { OPTIONAL_H2, REQUIRED_H2 } from "./types.js";
@@ -38,7 +37,12 @@ export function emptyStages(): StageBoard {
 }
 
 export function readyBadge(ready: ReadyMeter): string {
-  const state = ready.state === "blocked" ? "Blocked" : ready.state === "ready" ? "Clear" : "Not yet";
+  if (ready.state === "blocked") {
+    const first = ready.findings.find((finding) => finding.severity === "blocker");
+    if (first?.specId) return `Blocked · ${first.specId}`;
+    return "Blocked";
+  }
+  const state = ready.state === "ready" ? "Clear" : "Not yet";
   if (ready.jevCurrent && typeof ready.packNoul === "number") {
     return `${state} · ${ready.packNoul.toFixed(2)}`;
   }
@@ -237,7 +241,7 @@ export function computeStages(health: Health, ready: ReadyMeter): StageBoard {
       enabled: true,
       hint: ready.reason === "no_api_key" ? "Needs TYPESAFE_API_KEY." : "Re-check after editing the spec.",
     };
-  } else if (ready.state === "blocked" || (typeof ready.packNoul === "number" && ready.packNoul < NOUL_PASS)) {
+  } else if (ready.state === "blocked") {
     readyAction = {
       id: "check-jev",
       label: "Check",
