@@ -980,7 +980,10 @@ export async function writeImproveBrief(
   await mkdir(paths.derived, { recursive: true });
   if (move.kind === "questions") {
     await writeAgentQuestions(paths, move.round);
-    await writeImproveConstraint(paths, pendingConstraint(move.controls, move.given));
+    await writeImproveConstraint(
+      paths,
+      pendingConstraint(move.controls, move.given, move.round.questions[0]?.id),
+    );
     const brief = emitQuestionTurnBrief(result.spec);
     await writeFile(paths.improveBrief, brief, "utf8");
     await beginImproveReview(paths, { turn: "questions" });

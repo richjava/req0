@@ -27,9 +27,30 @@ export type CoverageGap = {
   message: string;
 };
 
-const STEP_CHOOSE = /^Choose\s+(.+)$/i;
-const STEP_LOOK = /^Look for\s+(.+)$/i;
-const HIDE_LANGUAGE = /\b(absent|disabled|not available|hidden|must not|cannot|may not)\b/i;
+const STEP_CONTROL = /\b(Look for|Choose)\s+/gi;
+const HIDE_LANGUAGE = /\b(absent|disabled|not available|unavailable|hidden|must not|cannot|may not)\b/i;
+const UNVERIFIED_SITUATION = /\bunverified\b|\bnot yet verified\b|\bis not verified\b|\bnot verified\b/i;
+const VERIFICATION_GATE = /\bunverified\b|\bverif(?:y|ies|ied|ication)\b/i;
+const GENERIC_ACTION_TOKENS = new Set([
+  "email",
+  "account",
+  "view",
+  "own",
+  "other",
+  "open",
+  "save",
+  "link",
+  "create",
+  "home",
+  "page",
+  "identity",
+]);
+const ACTION_PHRASES: [RegExp, string][] = [
+  [/\bforgot password\b/, "recover-account"],
+  [/\bcreate account\b/, "register-account"],
+  [/\bverification link\b/, "verify-email"],
+  [/\bverify email\b/, "verify-email"],
+];
 const TOKEN_STOP = new Set([
   "the",
   "a",
@@ -143,7 +164,7 @@ export function useCaseViolation(spec: SpecAst, useCase: UseCase): GrammarViolat
         specId: useCase.id,
         kind: "choose-denied",
         control: action.id,
-        message: `${useCase.id} Chooses ${action.id}, which ${useCase.actor}'s matrix cell denies.`,
+        message: `${useCase.id} Chooses "${step.control}" as ${action.id}, which ${useCase.actor}'s matrix cell denies.`,
       };
     }
     if (step.kind === "look-for" && cell === "allow" && !ruleHidesControl(spec, useCase, step.control, action.id)) {
@@ -151,7 +172,7 @@ export function useCaseViolation(spec: SpecAst, useCase: UseCase): GrammarViolat
         specId: useCase.id,
         kind: "look-for-allow",
         control: action.id,
-        message: `${useCase.id} Looks for ${action.id}, which ${useCase.actor}'s matrix cell allows, and no business rule states that control is absent under these preconditions.`,
+        message: `${useCase.id} Looks for "${step.control}" as ${action.id}, which ${useCase.actor}'s matrix cell allows, and no business rule states that control is absent under these preconditions.`,
       };
     }
   }
@@ -215,18 +236,25 @@ export function scopeGiveaway(spec: SpecAst, controls: NamedControl[]): string {
 function controlSteps(useCase: UseCase): { kind: "choose" | "look-for"; control: string }[] {
   const steps: { kind: "choose" | "look-for"; control: string }[] = [];
   for (const step of useCase.steps) {
-    const look = step.match(STEP_LOOK);
-    if (look?.[1]) {
-      steps.push({ kind: "look-for", control: look[1].trim() });
-      continue;
+    const pattern = new RegExp(STEP_CONTROL.source, "gi");
+    let found: RegExpExecArray | null;
+    while ((found = pattern.exec(step))) {
+      const kind = (found[1] ?? "").toLowerCase() === "look for" ? "look-for" : "choose";
+      const control = firstControlPhrase(step.slice(found.index + found[0].length));
+      if (control) steps.push({ kind, control });
     }
-    const choose = step.match(STEP_CHOOSE);
-    if (choose?.[1]) steps.push({ kind: "choose", control: choose[1].trim() });
   }
   return steps;
 }
 
+function firstControlPhrase(rest: string): string {
+  const cut = rest.split(/\s+and\s+/)[0] ?? rest;
+  return cut.replace(/[,.;:]+$/g, "").trim();
+}
+
 function bestAction(spec: SpecAst, control: string): SpecAst["matrix"]["actions"][number] | null {
+  const aliased = phraseActionId(control, spec);
+  if (aliased) return spec.matrix.actions.find((action) => action.id === aliased) ?? null;
   let best: SpecAst["matrix"]["actions"][number] | null = null;
   let score = 0;
   for (const action of spec.matrix.actions) {
@@ -239,6 +267,15 @@ function bestAction(spec: SpecAst, control: string): SpecAst["matrix"]["actions"
   return score > 0 ? best : null;
 }
 
+function phraseActionId(control: string, spec: SpecAst): string | null {
+  const normalized = normalize(control);
+  for (const [pattern, actionId] of ACTION_PHRASES) {
+    if (!pattern.test(normalized)) continue;
+    if (spec.matrix.actions.some((action) => action.id === actionId)) return actionId;
+  }
+  return null;
+}
+
 function actionScore(control: string, actionId: string): number {
   const stepTokens = normalize(control).split(" ").filter(Boolean);
   const idTokens = normalize(actionId).split(" ").filter(Boolean);
@@ -247,9 +284,10 @@ function actionScore(control: string, actionId: string): number {
   if (idTokens.every((token) => stepTokens.includes(token)) || stepTokens.every((token) => idTokens.includes(token))) {
     return 2;
   }
+  const distinctive = (token: string) => token.length >= 4 && !GENERIC_ACTION_TOKENS.has(token);
   if (
-    idTokens.some((token) => token.length >= 4 && stepTokens.includes(token)) ||
-    stepTokens.some((token) => token.length >= 4 && idTokens.includes(token))
+    idTokens.some((token) => distinctive(token) && stepTokens.includes(token)) ||
+    stepTokens.some((token) => distinctive(token) && idTokens.includes(token))
   ) {
     return 1;
   }
@@ -259,10 +297,13 @@ function actionScore(control: string, actionId: string): number {
 function ruleHidesControl(spec: SpecAst, useCase: UseCase, control: string, actionId: string): boolean {
   return spec.businessRules.some((rule) => {
     if (!mentionsControl(rule, control, actionId)) return false;
+    const ruleText = `${rule.title} ${rule.statement} ${rule.observable}`;
     if (!HIDE_LANGUAGE.test(`${rule.statement} ${rule.observable}`)) return false;
-    const situation = distinctiveTokens(`${useCase.title} ${useCase.preconditions}`, spec);
-    const ruleTokens = distinctiveTokens(`${rule.title} ${rule.statement}`, spec);
-    return overlapCount(situation, ruleTokens) >= 2;
+    const situationText = `${useCase.title} ${useCase.preconditions}`;
+    if (UNVERIFIED_SITUATION.test(situationText) && VERIFICATION_GATE.test(ruleText)) return true;
+    const situation = distinctiveTokens(situationText, spec);
+    const ruleTokens = distinctiveTokens(ruleText, spec);
+    return relatedOverlap(situation, ruleTokens) >= 2;
   });
 }
 
@@ -331,10 +372,10 @@ function distinctiveTokens(text: string, spec: SpecAst): Set<string> {
   );
 }
 
-function overlapCount(left: Set<string>, right: Set<string>): number {
+function relatedOverlap(left: Set<string>, right: Set<string>): number {
   let count = 0;
   for (const token of left) {
-    if (right.has(token)) count += 1;
+    if ([...right].some((other) => token === other || relatedToken(token, other))) count += 1;
   }
   return count;
 }

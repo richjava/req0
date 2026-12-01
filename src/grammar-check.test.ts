@@ -158,6 +158,88 @@ describe("grammarViolations", () => {
     expect(grammarViolations(spec)[0]).toMatchObject({ specId: "UC-003", kind: "outcome-role", split: true });
   });
 
+  it("does not treat Forgot password or Save as verify-email", () => {
+    const spec: SpecAst = {
+      ...account,
+      optional: {},
+      businessRules: [
+        {
+          id: "BR-003",
+          title: "Recovery reaches only the registered email",
+          statement: "Account recovery completes only for the email on the identity.",
+          observable: "Choosing Forgot password and submitting registered email E shows confirmation.",
+          line: 10,
+        },
+      ],
+      useCases: [
+        {
+          id: "UC-004",
+          title: "Recover the account",
+          actor: "Visitor",
+          preconditions: "A verified identity exists. The person has no session.",
+          steps: [
+            "Open the sign-in page.",
+            "Choose Forgot password and submit the creator email.",
+            "Open the recovery link sent to that email, enter a new password, and Choose Save.",
+          ],
+          outcome: "After Choose Save, a recovery success screen names the creator email.",
+          line: 20,
+        },
+      ],
+      matrix: {
+        roles: ["Visitor", "Creator", "Developer"],
+        actions: [
+          { id: "verify-email", permissions: { Visitor: "deny", Creator: "allow", Developer: "allow" }, line: 30 },
+          { id: "recover-account", permissions: { Visitor: "allow", Creator: "deny", Developer: "deny" }, line: 31 },
+        ],
+      },
+    };
+    expect(grammarViolations(spec).some((item) => item.specId === "UC-004")).toBe(false);
+  });
+
+  it("treats unverified Look-for Revenue as a hide when a verification rule names Revenue absent", () => {
+    const spec: SpecAst = {
+      ...account,
+      optional: {},
+      businessRules: [
+        {
+          id: "BR-002",
+          title: "Email verification gates marketplace actions",
+          statement: "Until the identity verifies the registered email, gated marketplace controls stay unavailable.",
+          observable: "On the signed-in home for unverified email E, the Revenue control is absent.",
+          line: 10,
+        },
+      ],
+      useCases: [
+        {
+          id: "UC-008",
+          title: "Unverified developer looks for revenue",
+          actor: "Developer",
+          preconditions: "The developer identity is signed in and that email is not verified.",
+          steps: ["Open the developer home.", "Look for Revenue.", "Look for Create account."],
+          outcome: "A verification prompt names the developer email. Revenue and Create account are absent.",
+          line: 20,
+        },
+      ],
+      matrix: {
+        roles: ["Visitor", "Creator", "Developer"],
+        actions: [
+          {
+            id: "register-account",
+            permissions: { Visitor: "allow", Creator: "deny", Developer: "deny" },
+            line: 30,
+          },
+          {
+            id: "view-revenue",
+            permissions: { Visitor: "deny", Creator: "allow", Developer: "allow" },
+            line: 31,
+          },
+        ],
+      },
+    };
+    expect(grammarViolations(spec)).toEqual([]);
+  });
+
   it("accepts the golden invoice hide use cases", async () => {
     const markdown = await readFile(
       path.join(repoRoot, "docs/requirements/invoice-approval/requirement.md"),

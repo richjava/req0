@@ -222,6 +222,51 @@ describe("evaluateReady", () => {
     expect(ready.findings.some((f) => f.kind === "matrix_contradiction" && f.severity === "blocker")).toBe(true);
   });
 
+  it("does not block recovery Choose Forgot password as verify-email", () => {
+    const recovery: SpecAst = {
+      ...spec,
+      useCases: [
+        {
+          id: "UC-004",
+          title: "Recover the account",
+          actor: "Viewer",
+          preconditions: "The person has no session.",
+          steps: ["Choose Forgot password and submit the creator email."],
+          outcome: "A recovery success screen names the email.",
+          line: 20,
+        },
+      ],
+      matrix: {
+        roles: ["Viewer"],
+        actions: [
+          { id: "verify-email", permissions: { Viewer: "deny" }, line: 30 },
+          { id: "recover-account", permissions: { Viewer: "allow" }, line: 31 },
+        ],
+      },
+    };
+    const viewer = parsePersonasYaml(`personas:
+  Viewer:
+    email: viewer@example.test
+`);
+    const ready = evaluateReady({
+      spec: recovery,
+      specState: "valid",
+      personas: viewer,
+      hasApiKey: true,
+      jevRun: {
+        specHash: specHash(recovery),
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        answers: [
+          { id: "rule.observable.BR-001", type: "noul", noul: 0.95 },
+          { id: "usecase.contradicts.UC-004", type: "noul", noul: 0.53 },
+          { id: "pack.agent-ready", type: "noul", noul: 0.5 },
+        ],
+      },
+    });
+    expect(ready.findings.some((f) => f.kind === "matrix_contradiction")).toBe(false);
+    expect(ready.state).toBe("ready");
+  });
+
   it("hides a contradiction noul when the mechanical check is clean", () => {
     const ready = evaluateReady({
       spec,

@@ -8,7 +8,7 @@
 | **Requirement Owner (RO)** | Person accountable for a requirement through definition, build kickoff, and proof. |
 | **Cockpit** | Local UI from `req0 start`. Orientation, health, next action. |
 | **Spec Valid** | Grammar compiled with no errors. Not the same as “ready for an agent.” |
-| **Ready** | Quality gate. Blocked by missing personas, untestable rules (noul under **0.75**), mechanically confirmed matrix contradictions still above **0.15**, or pack completeness under **0.75** when a rule or role still has no use case. A completeness noul with no missing piece is a nit. `pack.agent-ready` is a second opinion, not the blocker. No API key → Not yet. |
+| **Ready** | Quality gate. Blocked by missing personas, untestable rules (noul under **0.75**), mechanically confirmed matrix contradictions still above **0.15**, or pack completeness under **0.75** when a rule or role still has no use case. A completeness noul with no missing piece is a nit. A Jev contradiction on a mechanically clean use case does not block. `pack.agent-ready` is a second opinion, not the blocker. No API key → Not yet. |
 | **Build** | Coding-agent run finished (Milestone 3). Not “the app boots.” Stale if the spec changes after a run. |
 | **Proof** | Browser QA against the compiled qa-plan (Milestone 4). States: Not yet / Passed / Failed / Needs review / Stale. |
 | **Observable** | On a business rule: what a person or test could notice. |

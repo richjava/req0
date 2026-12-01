@@ -186,6 +186,21 @@ function thisTurnLines(
       "Then stop.",
     ];
   }
+  if (move.patch === "constraint" && move.constraint?.optionId === "look-for-hide") {
+    return [
+      "Keep the Look-for.",
+      "Add or tighten a business rule that names this control absent under these preconditions.",
+      "Do not invert the use case. Then stop.",
+    ];
+  }
+  if (move.patch === "constraint" && move.constraint?.optionId === "look-for-choose") {
+    return [
+      `Change the Look-for on ${move.constraint.given ?? "this use case"} to Choose. This is an allow path. Then stop.`,
+    ];
+  }
+  if (move.patch === "constraint" && move.constraint?.optionId === "look-for-deny") {
+    return [`Change this actor's matrix cell to deny for ${names ?? "that action"}. Then stop.`];
+  }
   if (move.patch === "constraint") {
     return [
       "Follow the owner constraint above.",
@@ -194,11 +209,16 @@ function thisTurnLines(
     ];
   }
   if (move.patch === "grammar" && move.violation) {
-    return [
-      `Fix ${move.violation.specId} only.`,
-      move.violation.message,
+    const lines = [`Fix ${move.violation.specId} only.`, move.violation.message];
+    if (move.violation.kind === "look-for-allow") {
+      lines.push(
+        "If a business rule already says this control is absent under these preconditions, do not rewrite this use case.",
+      );
+    }
+    lines.push(
       move.split ? `You may add ${nextUseCase} to split that mixed screen. Then stop.` : "Then stop.",
-    ];
+    );
+    return lines;
   }
   if (move.patch === "rule" && move.finding) {
     return [`Make ${move.finding.specId ?? "this rule"} testable. Then stop.`];

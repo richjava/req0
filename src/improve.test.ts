@@ -154,7 +154,7 @@ describe("improve pass", () => {
         id: "ready.contradict.UC-001",
         kind: "matrix_contradiction",
         severity: "blocker",
-        message: "UC-001 Chooses approve-invoice, which Viewer's matrix cell denies.",
+        message: 'UC-001 Chooses "Approve" as approve-invoice, which Viewer\'s matrix cell denies.',
         specId: "UC-001",
         noul: 0.31,
       },
@@ -173,7 +173,7 @@ describe("improve pass", () => {
     });
     expect(brief).toContain("One turn, one move");
     expect(brief).toContain("Fix UC-001 only");
-    expect(brief).toContain("Chooses approve-invoice");
+    expect(brief).toContain("Chooses \"Approve\" as approve-invoice");
     expect(brief).toContain("A use case that does not mention the actor's other allow cells is false");
     expect(brief).not.toContain("Keep those Look-for use cases");
     expect(brief).not.toContain("pack.agent-ready noul is");

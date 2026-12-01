@@ -1,6 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { AgentQuestion, AgentQuestionsRound } from "./agent-questions.js";
-import { NOUL_PASS } from "./gates.js";
 import {
   CONTRADICTION_FALSE,
   CONTRADICTION_TRUE,
@@ -92,14 +91,13 @@ export function nextImproveMove(input: {
   }
 
   const controls = foreignControls(input.spec);
-  const completeness = completenessNoul(input.ready);
+  const completenessBlocker = input.ready.findings.find(
+    (item) =>
+      item.severity === "blocker" &&
+      (item.id === "ready.std.pack.completeness" || item.specId === "completeness"),
+  );
   const answered = Boolean(input.constraint && !input.constraint.skipped && !input.constraint.pending && input.constraint.text);
-  if (
-    typeof completeness === "number" &&
-    completeness < NOUL_PASS &&
-    controls.length > 0 &&
-    !answered
-  ) {
+  if (completenessBlocker && controls.length > 0 && !answered) {
     const given = scopeGiveaway(input.spec, controls);
     return {
       kind: "questions",
@@ -128,7 +126,19 @@ export function nextImproveMove(input: {
     };
   }
 
-  const violation = grammarViolations(input.spec)[0];
+  const skippedId = input.constraint?.skipped ? input.constraint.given : undefined;
+  const violation = grammarViolations(input.spec).find((item) => item.specId !== skippedId);
+  if (violation?.kind === "look-for-allow" && !answered && input.constraint?.optionId !== "look-for-allow") {
+    const useCase = input.spec.useCases.find((item) => item.id === violation.specId);
+    if (useCase && hideOutcome(useCase.outcome)) {
+      return {
+        kind: "questions",
+        round: lookForAllowRound(violation),
+        controls: [{ id: violation.control ?? "", label: violation.control ?? displayControl(violation) }],
+        given: violation.specId,
+      };
+    }
+  }
   if (violation) {
     const finding = input.ready.findings.find(
       (item) => item.kind === "matrix_contradiction" && item.specId === violation.specId,
@@ -185,6 +195,40 @@ export function scopeQuestion(names: string, given: string): AgentQuestion {
   };
 }
 
+export function lookForAllowRound(violation: GrammarViolation): AgentQuestionsRound {
+  return {
+    version: 1,
+    channel: "improve",
+    status: "open",
+    at: new Date().toISOString(),
+    questions: [
+      {
+        id: "look-for-allow",
+        prompt: `${violation.message} The outcome already hides that control. How should this pack treat it?`,
+        kind: "choice",
+        options: [
+          {
+            id: "look-for-hide",
+            label:
+              "Keep Look-for. State in a business rule that this control is absent under these preconditions. (recommended)",
+          },
+          {
+            id: "look-for-choose",
+            label: "This is an allow path. Change Look-for to Choose.",
+          },
+          {
+            id: "look-for-deny",
+            label: "Change this actor's matrix cell to deny.",
+          },
+          { id: "custom", label: "You type the repair." },
+        ],
+        required: true,
+        allowCustom: true,
+      },
+    ],
+  };
+}
+
 export function constraintFromAnswers(
   round: AgentQuestionsRound,
   previous: ImproveConstraint | null,
@@ -198,6 +242,12 @@ export function constraintFromAnswers(
     text = `Identity screens only. Remove ${names} from the glossary, rules, use cases, and matrix.`;
   } else if (optionId === "visibility-only") {
     text = `Visibility only. This pack may say ${names} are absent for a visitor or an unverified identity. Other packs define those screens. A Look-for of an allow cell stays only where a business rule in this pack names that control absent under this use case's preconditions.`;
+  } else if (optionId === "look-for-hide") {
+    text = `Keep Look-for on ${previous?.given ?? "this use case"}. State in a business rule that ${names} is absent under these preconditions. Do not invert the use case.`;
+  } else if (optionId === "look-for-choose") {
+    text = `Change the Look-for on ${previous?.given ?? "this use case"} to Choose. This is an allow path.`;
+  } else if (optionId === "look-for-deny") {
+    text = `Change this actor's matrix cell to deny for ${names}.`;
   } else if (optionId === "custom" && custom) {
     text = custom;
   }
@@ -214,17 +264,23 @@ export function skippedConstraint(previous: ImproveConstraint | null): ImproveCo
   return {
     at: new Date().toISOString(),
     skipped: true,
-    text: "Owner skipped the scope question.",
+    text: "Owner skipped the Improve question.",
+    ...(previous?.optionId ? { optionId: previous.optionId } : {}),
     controls: previous?.controls,
     given: previous?.given,
   };
 }
 
-export function pendingConstraint(controls: NamedControl[], given: string): ImproveConstraint {
+export function pendingConstraint(
+  controls: NamedControl[],
+  given: string,
+  optionId?: string,
+): ImproveConstraint {
   return {
     at: new Date().toISOString(),
     pending: true,
     text: "",
+    ...(optionId ? { optionId } : {}),
     controls: controls.map((control) => control.label),
     given,
   };
@@ -253,13 +309,19 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function completenessNoul(ready: ReadyMeter): number | undefined {
-  const finding = ready.findings.find((item) => item.id === "ready.std.pack.completeness" || item.specId === "completeness");
-  return finding?.noul;
+function hideOutcome(outcome: string): boolean {
+  return /\b(absent|disabled|not available|unavailable|hidden)\b/i.test(outcome);
+}
+
+function displayControl(violation: GrammarViolation): string {
+  return violation.control ?? violation.specId;
 }
 
 function firstConstraintViolation(spec: SpecAst, constraint: ImproveConstraint): GrammarViolation | undefined {
   const violations = grammarViolations(spec);
+  if (constraint.optionId?.startsWith("look-for-")) {
+    return violations.find((item) => item.kind === "look-for-allow");
+  }
   if (constraint.optionId === "visibility-only") {
     return violations.find((item) => item.kind === "look-for-allow") ?? violations[0];
   }

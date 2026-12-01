@@ -118,6 +118,92 @@ describe("nextImproveMove", () => {
     expect(move.gap?.specId).toMatch(/BR-001|Creator/);
   });
 
+  it("patches grammar before asking scope when completeness is only a nit", () => {
+    const denied: SpecAst = {
+      ...spec,
+      useCases: [
+        {
+          id: "UC-020",
+          title: "Visitor publishes",
+          actor: "Visitor",
+          preconditions: "Not logged in",
+          steps: ["Choose Publish"],
+          outcome: "Publish is not available.",
+          line: 8,
+        },
+      ],
+      matrix: {
+        roles: ["Visitor", "Creator"],
+        actions: [
+          { id: "register-account", permissions: { Visitor: "allow", Creator: "deny" }, line: 4 },
+          { id: "Publish", permissions: { Visitor: "deny", Creator: "allow" }, line: 5 },
+        ],
+      },
+    };
+    const move = nextImproveMove({
+      spec: denied,
+      ready: ready({
+        findings: [
+          {
+            id: "ready.std.pack.completeness",
+            kind: "standards",
+            severity: "nit",
+            message: "Pack completeness is 0.50 (pass is 0.75). No missing piece remains in this pack.",
+            specId: "completeness",
+            noul: 0.5,
+          },
+          {
+            id: "ready.contradict.UC-020",
+            kind: "matrix_contradiction",
+            severity: "blocker",
+            message: "UC-020 Chooses Publish.",
+            specId: "UC-020",
+          },
+        ],
+      }),
+    });
+    expect(move.kind).toBe("patch");
+    if (move.kind !== "patch") return;
+    expect(move.patch).toBe("grammar");
+    expect(move.violation?.specId).toBe("UC-020");
+  });
+
+  it("asks how to treat a Look-for of allow whose outcome already hides the control", () => {
+    const hide: SpecAst = {
+      ...spec,
+      optional: {},
+      useCases: [
+        {
+          id: "UC-008",
+          title: "Creator looks for Apply",
+          actor: "Creator",
+          preconditions: "Logged in as a verified creator",
+          steps: ["Look for Apply"],
+          outcome: "Apply is absent.",
+          line: 3,
+        },
+      ],
+    };
+    const move = nextImproveMove({
+      spec: hide,
+      ready: ready({
+        findings: [
+          {
+            id: "ready.contradict.UC-008",
+            kind: "matrix_contradiction",
+            severity: "blocker",
+            message: "UC-008 Looks for Apply.",
+            specId: "UC-008",
+          },
+        ],
+      }),
+    });
+    expect(move.kind).toBe("questions");
+    if (move.kind !== "questions") return;
+    expect(move.round.questions[0]?.id).toBe("look-for-allow");
+    expect(move.round.questions[0]?.options?.[0]?.id).toBe("look-for-hide");
+  });
+
   it("does not tell the writer to restore a Developer profile", () => {
     const constraint = constraintFromAnswers(
       {
