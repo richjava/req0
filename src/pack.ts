@@ -43,6 +43,7 @@ import {
   IMPLEMENT_PLANS_DIR,
   implementPlanPrompt,
   MANUAL_STUB_PLAN,
+  PLANNER_STOPPED_WITHOUT_PLAN,
   readImplementPlanMarkdown,
   readImplementPlanState,
   snapshotAcceptedPlan,
@@ -719,11 +720,11 @@ async function settlePlanner(
       state: "failed",
       adapter,
       at,
-      message: "Planner finished without derived/implement-plan.md.",
+      message: PLANNER_STOPPED_WITHOUT_PLAN,
       phase: "plan",
       ...(input.fromProof ? { fromProof: true } : {}),
     });
-    return { result: await compilePack(paths), message: "Planner finished without derived/implement-plan.md." };
+    return { result: await compilePack(paths), message: PLANNER_STOPPED_WITHOUT_PLAN };
   }
   const snapshot = await snapshotAcceptedPlan(paths);
   await writeImplementPlanState(paths, {

@@ -9,6 +9,8 @@ export const IMPLEMENT_PLAN_FILE = "implement-plan.md";
 export const IMPLEMENT_PLAN_STATE_FILE = "implement-plan.json";
 export const IMPLEMENT_PLAN_BRIEF_FILE = "implement-plan-brief.md";
 export const IMPLEMENT_PLANS_DIR = "plans";
+export const PLANNER_STOPPED_WITHOUT_PLAN =
+  'Planner stopped without derived/implement-plan.md or an open channel: "plan" questions file.';
 
 export type ImplementPlanStatus = "running" | "waiting_questions" | "accepted" | "failed";
 
@@ -240,5 +242,8 @@ export function implementPlanPrompt(briefPath: string): string {
     `Read ${briefPath}, docs/system.md if it exists, derived/implement-brief.md, derived/spec.json, and requirement.md.`,
     "Write derived/implement-plan.md. Do not write product code. Do not edit requirement.md.",
     "If a schema change has implications, write derived/agent-questions.json with channel plan and stop. Do not guess. Do not invent spec IDs.",
+    "Stay in agent mode. Do not call SwitchMode. Do not use CreatePlan.",
+    "Write the file with a normal file write. When you stop, one of these must exist: derived/implement-plan.md, or derived/agent-questions.json with channel set to plan and status set to open.",
+    "A message that says you will write those files is not a finish.",
   ].join(" ");
 }

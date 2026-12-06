@@ -10,6 +10,7 @@ import { createMockJevClient } from "./jev.js";
 import { ProveLockedError } from "./proof.js";
 import { IgnoreBuildLockedError, specHash } from "./ready.js";
 import { AgentAnswersError, AGENT_QUESTIONS_WAITING, applyAnswers, writeAgentQuestions } from "./agent-questions.js";
+import { PLANNER_STOPPED_WITHOUT_PLAN } from "./implement-plan.js";
 import { checkPack, compilePack, createPack, deletePack, finishImplement, ignoreBuild, implementPack, improvePack, listPacks, packPaths, persistDerived, provePack, resolveCockpitPack, resolvePack, saveAuthorArtifact, shouldRefreshForWatch, startAuthor, summarizePacks, withRememberedAnswers } from "./pack.js";
 import { readReq0Config } from "./stack.js";
 
@@ -519,6 +520,41 @@ describe("agent questions lifecycle", () => {
       expect(run.waitingOnQuestions).toBe(true);
       expect(run.phase).toBe("plan");
       expect(JSON.parse(await readFile(paths.implementPlanState, "utf8")).status).toBe("waiting_questions");
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
+  it("fails the plan phase when the planner stops without a plan or open plan questions", async () => {
+    const parent = await mkdtemp(path.join(os.tmpdir(), "req0-plan-missing-"));
+    const root = path.join(parent, "docs/requirements/demo-pack");
+    try {
+      const paths = await createPack(root);
+      await writeAgentQuestions(paths, { ...OPEN_QUESTIONS, channel: "improve", status: "answered" });
+      await writeFile(
+        paths.buildRun,
+        `${JSON.stringify({
+          specHash: "x",
+          state: "running",
+          adapter: "cursor",
+          at: "2026-10-18T09:00:00.000Z",
+          phase: "plan",
+        })}\n`,
+        "utf8",
+      );
+      const done = await finishImplement(
+        paths,
+        { ok: true, message: "planner finished", finished: Promise.resolve({ code: 0 }) },
+        "cursor",
+      );
+      expect(done.message).toBe(PLANNER_STOPPED_WITHOUT_PLAN);
+      expect(done.result.health.build.state).toBe("failed");
+      expect(done.result.health.build.phase).toBe("plan");
+      const run = JSON.parse(await readFile(paths.buildRun, "utf8"));
+      expect(run.state).toBe("failed");
+      expect(run.phase).toBe("plan");
+      expect(run.message).toBe(PLANNER_STOPPED_WITHOUT_PLAN);
+      expect(JSON.parse(await readFile(paths.implementPlanState, "utf8")).status).toBe("failed");
     } finally {
       await rm(parent, { recursive: true, force: true });
     }

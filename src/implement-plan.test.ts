@@ -8,8 +8,10 @@ import {
   appendPlanDecisions,
   emitImplementPlanBrief,
   formatPlanDecisionsRound,
+  implementPlanPrompt,
   parseImplementPlanState,
   planIsStale,
+  PLANNER_STOPPED_WITHOUT_PLAN,
   snapshotAcceptedPlan,
   snapshotPlanFilename,
 } from "./implement-plan.js";
@@ -55,6 +57,21 @@ const openRound = {
 };
 
 describe("implement plan helpers", () => {
+  it("tells the launch prompt to stay in agent mode and write a file before stopping", () => {
+    const prompt = implementPlanPrompt("/repo/derived/implement-plan-brief.md");
+    expect(prompt).toContain("Plan this Implement pass from the brief.");
+    expect(prompt).toContain("/repo/derived/implement-plan-brief.md");
+    expect(prompt).toContain("Write derived/implement-plan.md. Do not write product code. Do not edit requirement.md.");
+    expect(prompt).toContain("write derived/agent-questions.json with channel plan and stop");
+    expect(prompt).toContain("Stay in agent mode. Do not call SwitchMode. Do not use CreatePlan.");
+    expect(prompt).toContain(
+      'When you stop, one of these must exist: derived/implement-plan.md, or derived/agent-questions.json with channel set to plan and status set to open.',
+    );
+    expect(prompt).toContain("A message that says you will write those files is not a finish.");
+    expect(PLANNER_STOPPED_WITHOUT_PLAN).toContain("derived/implement-plan.md");
+    expect(PLANNER_STOPPED_WITHOUT_PLAN).toContain('channel: "plan"');
+  });
+
   it("emits a planner brief that names the system map and plan channel", () => {
     const brief = emitImplementPlanBrief({
       spec,
