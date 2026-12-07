@@ -78,13 +78,20 @@ export async function createPlaywrightDriver(onProgress?: ProgressFn): Promise<P
         const controlDisabled = controlAvailable ? await control!.first().isDisabled() : false;
 
         let clicked = false;
+        let enterError: string | undefined;
         if (qa.kind === "allow" && control && controlAvailable && !controlDisabled) {
-          const before = ((await page.locator("body").innerText().catch(() => "")) ?? "")
-            .replace(/\s+/g, " ")
-            .trim();
-          await control.first().click();
-          clicked = true;
-          await settleAfterAllow(page, qa, before);
+          const enter = enterIntent(qa);
+          if (enter) {
+            enterError = (await fillEnterField(page, enter)) ?? undefined;
+          }
+          if (!enterError) {
+            const before = ((await page.locator("body").innerText().catch(() => "")) ?? "")
+              .replace(/\s+/g, " ")
+              .trim();
+            await control.first().click();
+            clicked = true;
+            await settleAfterAllow(page, qa, before);
+          }
         }
 
         const seen = await observe(page, qa.control);
@@ -97,6 +104,7 @@ export async function createPlaywrightDriver(onProgress?: ProgressFn): Promise<P
           controlAvailable,
           controlDisabled,
           clicked,
+          ...(enterError ? { error: enterError } : {}),
         };
       } catch (err) {
         return emptyObservation(page.url(), shortError(err));
@@ -213,7 +221,10 @@ async function fillControlled(locator: import("playwright").Locator, value: stri
     `(el, next) => {
       const input = el;
       input.setAttribute("autocomplete", "off");
-      const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+      const proto = Object.getOwnPropertyDescriptor(
+        input.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
+        "value",
+      );
       proto && proto.set && proto.set.call(input, next);
       const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps"));
       const props = propsKey ? input[propsKey] : undefined;
@@ -231,6 +242,119 @@ async function fillControlled(locator: import("playwright").Locator, value: stri
   if ((await locator.inputValue()) === value) return;
   await locator.click();
   await locator.fill(value);
+}
+
+const ENTER_FIELD_KEYS = ["reason", "expiry", "date", "amount", "reference"] as const;
+const FUTURE_DATETIME_LOCAL = "2027-06-01T09:00";
+
+export type EnterIntent = {
+  keys: string[];
+  value: string;
+};
+
+export type AllowAction =
+  | { type: "fill"; keys: string[]; value: string }
+  | { type: "click"; control: string };
+
+export function enterFromChooseStep(step: string): EnterIntent | null {
+  if (!/^choose\b/i.test(step)) return null;
+  const match = step.match(/\band enter\s+(.+)$/i);
+  if (!match?.[1]) return null;
+  const clause = match[1].trim().replace(/\.+$/, "");
+  if (!clause) return null;
+  const keys = enterKeys(clause);
+  if (keys.length === 0) return null;
+  return { keys, value: enterValue(clause, keys) };
+}
+
+export function enterIntent(qa: Pick<QaCase, "kind" | "control" | "steps">): EnterIntent | null {
+  if (qa.kind !== "allow") return null;
+  for (const step of qa.steps) {
+    const found = enterFromChooseStep(step);
+    if (found) return found;
+  }
+  return qa.control ? enterFromChooseStep(`Choose ${qa.control}`) : null;
+}
+
+export function allowActions(qa: Pick<QaCase, "kind" | "control" | "steps">): AllowAction[] {
+  if (qa.kind !== "allow") return [];
+  const actions: AllowAction[] = [];
+  const enter = enterIntent(qa);
+  if (enter) actions.push({ type: "fill", keys: enter.keys, value: enter.value });
+  if (qa.control) actions.push({ type: "click", control: qa.control });
+  return actions;
+}
+
+function enterKeys(clause: string): string[] {
+  const lower = clause.toLowerCase();
+  const tokens = new Set(tokenize(clause));
+  const keys = ENTER_FIELD_KEYS.filter((key) => lower.includes(key) || tokens.has(key));
+  if (/\b[A-Z]{3}\s*\d/.test(clause) && !keys.includes("amount")) keys.push("amount");
+  return keys;
+}
+
+export function enterValue(clause: string, keys: string[]): string {
+  const currency = clause.match(/\b[A-Z]{3}\s+\d+(?:[.,]\d+)?\b/);
+  if (currency?.[0]) return currency[0];
+  const iso = clause.match(/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?\b/);
+  if (iso?.[0]) return iso[0].replace(" ", "T");
+  const leftover = clause
+    .replace(/\b(a|an|the|new|enter)\b/gi, " ")
+    .replace(new RegExp(`\\b(?:${ENTER_FIELD_KEYS.join("|")})\\b`, "gi"), " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (leftover) return leftover;
+  if (keys.includes("expiry") || keys.includes("date")) return FUTURE_DATETIME_LOCAL;
+  if (keys.includes("amount")) return "1";
+  if (keys.includes("reference")) return "REF-1";
+  return "A reason";
+}
+
+export function fieldMatchesEnter(label: string, keys: string[]): boolean {
+  const lower = label.toLowerCase();
+  const tokens = new Set(tokenize(label));
+  return keys.some((key) => lower.includes(key) || tokens.has(key));
+}
+
+async function fillEnterField(
+  page: import("playwright").Page,
+  enter: EnterIntent,
+): Promise<string | null> {
+  const field = await findEnterField(page, enter.keys);
+  if (!field) return `Harness could not enter ${enter.value}.`;
+  await field.waitFor({ state: "visible", timeout: 8_000 }).catch(() => {});
+  await fillControlled(field, enter.value);
+  return null;
+}
+
+async function findEnterField(
+  page: import("playwright").Page,
+  keys: string[],
+): Promise<import("playwright").Locator | null> {
+  for (const key of keys) {
+    const pattern = new RegExp(escapeRegExp(key), "i");
+    const locators = [
+      page.getByLabel(pattern),
+      page.getByPlaceholder(pattern),
+      page.locator(
+        `input[name*="${cssAttr(key)}" i], textarea[name*="${cssAttr(key)}" i], input[id*="${cssAttr(key)}" i], textarea[id*="${cssAttr(key)}" i]`,
+      ),
+    ];
+    for (const locator of locators) {
+      const count = await locator.count().catch(() => 0);
+      for (let i = 0; i < count; i++) {
+        const candidate = locator.nth(i);
+        if (!(await candidate.isVisible().catch(() => false))) continue;
+        const tag = await candidate.evaluate((el) => el.tagName).catch(() => "");
+        if (tag === "INPUT" || tag === "TEXTAREA") return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function cssAttr(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 async function settleAfterAllow(

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { controlPendingName, optionMatches, pickOpenTarget, selectWantedLabel } from "./browser.js";
+import {
+  allowActions,
+  controlPendingName,
+  enterFromChooseStep,
+  optionMatches,
+  pickOpenTarget,
+  selectWantedLabel,
+} from "./browser.js";
 
 const invoices = [
   { index: 0, name: "INV-FIN-001 Northwind Supplies · Finance Approver: Finance Manager" },
@@ -104,6 +111,69 @@ describe("selectWantedLabel", () => {
       "Finance manager",
     );
     expect(selectWantedLabel("Select the Finance manager")).toBe("Finance manager");
+  });
+});
+
+describe("allowActions enter-then-click", () => {
+  it("fills the reason field, then clicks the full Choose button name", () => {
+    const step = "Choose Dispute payment and enter a reason.";
+    expect(enterFromChooseStep(step)).toEqual({ keys: ["reason"], value: "A reason" });
+    expect(
+      allowActions({
+        kind: "allow",
+        control: "Dispute payment and enter a reason.",
+        steps: [step],
+      }),
+    ).toEqual([
+      { type: "fill", keys: ["reason"], value: "A reason" },
+      { type: "click", control: "Dispute payment and enter a reason." },
+    ]);
+  });
+
+  it("fills the expiry field, then clicks the full Choose button name", () => {
+    const step = "Choose Propose extension and enter a new expiry.";
+    expect(enterFromChooseStep(step)).toMatchObject({
+      keys: expect.arrayContaining(["expiry"]),
+      value: "2027-06-01T09:00",
+    });
+    expect(
+      allowActions({
+        kind: "allow",
+        control: "Propose extension and enter a new expiry.",
+        steps: [step],
+      }),
+    ).toEqual([
+      { type: "fill", keys: ["expiry"], value: "2027-06-01T09:00" },
+      { type: "click", control: "Propose extension and enter a new expiry." },
+    ]);
+  });
+
+  it("only clicks a Choose step with no enter clause", () => {
+    expect(
+      allowActions({
+        kind: "allow",
+        control: "Approve",
+        steps: ["Open the invoice", "Choose Approve"],
+      }),
+    ).toEqual([{ type: "click", control: "Approve" }]);
+  });
+
+  it("does not type on a Look-for deny case", () => {
+    expect(enterFromChooseStep("Look for Dispute payment and enter a reason.")).toBeNull();
+    expect(
+      allowActions({
+        kind: "deny",
+        control: "Dispute payment and enter a reason.",
+        steps: ["Look for Dispute payment and enter a reason."],
+      }),
+    ).toEqual([]);
+  });
+
+  it("uses a named amount from the enter clause", () => {
+    expect(enterFromChooseStep("Choose Record payment and enter NZD 400")).toEqual({
+      keys: ["amount"],
+      value: "NZD 400",
+    });
   });
 });
 
