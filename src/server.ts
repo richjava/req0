@@ -242,6 +242,7 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
         spec: compiled.spec,
         ready: compiled.health.ready,
         constraint: await readImproveConstraint(state.pack),
+        cycle: compiled.health.proof.cycle,
       });
       if (planned.kind === "patch" && adapter !== "manual") {
         const repo = await inspectProductRepo(state.pack.root);
@@ -269,7 +270,7 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
       const pack = state.pack;
       clearActivity(state, "implement");
       if (written.move === "questions") {
-        pushActivity(state, "Improve is waiting on a scope question.");
+        pushActivity(state, "Improve is waiting on an owner question.");
         await sendJson(res, {
           ...(await snapshot(state)),
           started: false,

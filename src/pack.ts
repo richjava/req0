@@ -54,6 +54,13 @@ import { hasJevAccess, JevRequestError, JevUnavailableError, resolveJevClient, t
 import { emitJevPack } from "./jev-pack.js";
 import { loadStandards } from "./standards.js";
 import { parsePersonasYaml, type PersonasResult } from "./personas.js";
+import {
+  answersEvidence,
+  detectProofCycle,
+  parseProofCycle,
+  productChangedBetweenProves,
+  snapshotProofCases,
+} from "./proof-cycle.js";
 import { emitProofReport } from "./proof-report.js";
 import { emitQaPlan, emitQaPlanYaml } from "./qa-plan.js";
 import {
@@ -974,10 +981,15 @@ export async function writeImproveBrief(
     throw new AgentAnswersError("Answer the agent's questions, or Stop, before starting a new Improve.");
   }
   const result = compiled ?? (await compilePack(paths));
-  assertImproveAllowed(result.health.ready);
+  assertImproveAllowed(result.health.ready, result.health.proof);
   if (!result.spec) throw new AgentAnswersError("Improve needs a compiled spec.");
   const constraint = await readImproveConstraint(paths);
-  const move = nextImproveMove({ spec: result.spec, ready: result.health.ready, constraint });
+  const move = nextImproveMove({
+    spec: result.spec,
+    ready: result.health.ready,
+    constraint,
+    cycle: result.health.proof.cycle,
+  });
   await mkdir(paths.derived, { recursive: true });
   if (move.kind === "questions") {
     await writeAgentQuestions(paths, move.round);
@@ -1292,7 +1304,7 @@ export async function answerAgentQuestions(
     const previous = await readImproveConstraint(paths);
     await writeImproveConstraint(paths, constraintFromAnswers(answered, previous));
     const compiled = await compilePack(paths);
-    if (compiled.spec && improveAllowed(compiled.health.ready)) {
+    if (compiled.spec && improveAllowed(compiled.health.ready, compiled.health.proof)) {
       const written = await writeImproveBrief(paths, compiled);
       const launch = await launchImprove(paths, { adapter: options.adapter, extraPrompt });
       return {
@@ -1406,7 +1418,8 @@ async function readProofRun(paths: PackPaths): Promise<ProofRun | null> {
   try {
     const raw = JSON.parse(await readFile(paths.proofRun, "utf8")) as ProofRun;
     if (!raw.specHash || !Array.isArray(raw.cases) || !raw.boot) return null;
-    return raw;
+    const cycle = parseProofCycle(raw.cycle);
+    return cycle ? { ...raw, cycle } : raw;
   } catch {
     return null;
   }
@@ -1444,6 +1457,7 @@ export async function provePack(
     compiled.health.build.owned !== false && compiled.health.build.state === "succeeded"
       ? buildRun?.at
       : undefined;
+  const previous = await readProofRun(paths);
   const run = await provePlan(
     {
       spec: compiled.spec,
@@ -1455,13 +1469,34 @@ export async function provePack(
     },
     { ...deps, onProgress },
   );
+  const planText = await readImplementPlanMarkdown(paths);
+  const productChanged = productChangedBetweenProves({
+    planText,
+    previousBuildAt: previous?.buildAt,
+    currentBuildAt: run.buildAt,
+  });
+  const cycle = detectProofCycle({
+    previous,
+    current: run,
+    evidence: {
+      productChanged,
+      planText,
+      answersText: answersEvidence(await readAgentQuestions(paths)),
+      cases: compiled.qaPlan.cases,
+    },
+  });
+  const stamped = {
+    ...run,
+    ...(previous ? { previous: snapshotProofCases(previous) } : {}),
+    ...(cycle ? { cycle } : {}),
+  };
   await persistProofRun(
     paths,
-    run,
+    stamped,
     emitProofReport({
       spec: compiled.spec,
       plan: compiled.qaPlan,
-      run,
+      run: stamped,
       ready: compiled.health.ready,
       baseUrl: runtime.runtime.baseUrl,
     }),

@@ -185,6 +185,41 @@ describe("improve pass", () => {
     expect(brief.split("UC-001").length).toBeGreaterThan(2);
   });
 
+  it("names the empty-list vs locked-seed conflict in the proof-cycle brief", () => {
+    const brief = emitImproveBrief({
+      spec,
+      ready: ready([], { state: "ready", reason: "passed", packNoul: 0.88 }),
+      move: {
+        kind: "patch",
+        patch: "proof-cycle",
+        cycle: {
+          caseIds: ["UC-011"],
+          cases: [{ id: "UC-011", noul: 0.03, message: "UC-011 outcome did not match (noul 0.03)." }],
+          next: "improve",
+          message: "UC-011 is stuck.",
+          conflict: {
+            kind: "seed-empty",
+            caseId: "UC-011",
+            preconditions: "The signed-in role has no rows.",
+            outcome: "The list is empty.",
+            seedText: "Lock one shared seed.",
+          },
+        },
+        constraint: {
+          at: "2026-12-08T00:00:00.000Z",
+          optionId: "keep-empty",
+          text: "Keep the empty-state on UC-011. Do not share the locked seed with this actor.",
+          given: "UC-011",
+        },
+      },
+    });
+    expect(brief).toContain("The signed-in role has no rows.");
+    expect(brief).toContain("The list is empty.");
+    expect(brief).toContain("Lock one shared seed.");
+    expect(brief).toContain("Keep UC-011's empty-state outcome.");
+    expect(brief).not.toContain("Edit requirement.md so UC-011 can close.");
+  });
+
   it("does not tell an identity-only strip to restore a Developer profile", () => {
     const brief = emitImproveBrief({
       spec,

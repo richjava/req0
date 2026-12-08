@@ -300,6 +300,7 @@ export type ProofMeter = {
   failed?: number;
   review?: number;
   findings: ProofFinding[];
+  cycle?: ProofCycle;
 };
 
 export type ProofVerdict = "pass" | "fail" | "review";
@@ -312,12 +313,45 @@ export type ProofCaseResult = {
   message: string;
 };
 
+export type ProofCycleNext = "improve" | "reprove" | "wait";
+
+export type ProofCycleCase = {
+  id: string;
+  noul?: number;
+  message: string;
+};
+
+export type ProofCycleConflict = {
+  kind: "seed-empty";
+  caseId: string;
+  preconditions: string;
+  outcome: string;
+  seedText: string;
+};
+
+export type ProofCycle = {
+  caseIds: string[];
+  cases: ProofCycleCase[];
+  next: ProofCycleNext;
+  message: string;
+  conflict?: ProofCycleConflict;
+};
+
+export type ProofCaseSnapshot = {
+  id: string;
+  verdict: ProofVerdict;
+  noul?: number;
+  message: string;
+};
+
 export type ProofRun = {
   specHash: string;
   checkedAt: string;
   buildAt?: string;
   boot: { ok: boolean; message?: string };
   cases: ProofCaseResult[];
+  previous?: { specHash: string; cases: ProofCaseSnapshot[] };
+  cycle?: ProofCycle;
 };
 
 export type ActivityLevel = "info" | "ok" | "error";

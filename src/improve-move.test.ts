@@ -226,4 +226,114 @@ describe("nextImproveMove", () => {
     expect(constraint.text).toContain("Identity screens only");
     expect(constraint.text).not.toMatch(/Developer profile/i);
   });
+
+  it("asks which close when a Prove cycle is an empty list vs a locked seed", () => {
+    const move = nextImproveMove({
+      spec: { ...spec, optional: {} },
+      ready: {
+        state: "ready",
+        reason: "passed",
+        blockers: 0,
+        nits: 0,
+        jevCurrent: true,
+        findings: [],
+      },
+      cycle: {
+        caseIds: ["UC-011"],
+        cases: [{ id: "UC-011", noul: 0.03, message: "UC-011 outcome did not match (noul 0.03)." }],
+        next: "improve",
+        message: "UC-011 is stuck.",
+        conflict: {
+          kind: "seed-empty",
+          caseId: "UC-011",
+          preconditions: "The signed-in role has no rows.",
+          outcome: "The list is empty.",
+          seedText: "Lock one shared seed.",
+        },
+      },
+    });
+    expect(move.kind).toBe("questions");
+    if (move.kind !== "questions") return;
+    expect(move.round.questions[0]?.id).toBe("proof-cycle-close");
+    expect(move.round.questions[0]?.options?.[0]?.id).toBe("keep-empty");
+    expect(move.round.questions[0]?.prompt).toMatch(/The signed-in role has no rows/);
+    expect(move.round.questions[0]?.prompt).toMatch(/The list is empty/);
+    expect(move.round.questions[0]?.prompt).toMatch(/Lock one shared seed/);
+  });
+
+  it("patches the empty-state close after the owner answers", () => {
+    const cycle = {
+      caseIds: ["UC-011"],
+      cases: [{ id: "UC-011", noul: 0.03, message: "stuck" }],
+      next: "improve" as const,
+      message: "stuck",
+      conflict: {
+        kind: "seed-empty" as const,
+        caseId: "UC-011",
+        preconditions: "The signed-in role has no rows.",
+        outcome: "The list is empty.",
+        seedText: "Lock one shared seed.",
+      },
+    };
+    const constraint = constraintFromAnswers(
+      {
+        version: 1,
+        channel: "improve",
+        status: "answered",
+        at: "2026-12-08T00:00:00.000Z",
+        questions: [
+          {
+            id: "proof-cycle-close",
+            prompt: "Which close?",
+            kind: "choice",
+            required: true,
+            answer: { optionId: "keep-empty" },
+          },
+        ],
+      },
+      { at: "2026-12-08T00:00:00.000Z", text: "", pending: true, given: "UC-011" },
+    );
+    expect(constraint.text).toMatch(/empty-state/);
+    expect(constraint.text).toMatch(/Do not share the locked seed/);
+    const move = nextImproveMove({
+      spec: { ...spec, optional: {} },
+      ready: {
+        state: "ready",
+        reason: "passed",
+        blockers: 0,
+        nits: 0,
+        jevCurrent: true,
+        findings: [],
+      },
+      constraint,
+      cycle,
+    });
+    expect(move.kind).toBe("patch");
+    if (move.kind !== "patch") return;
+    expect(move.patch).toBe("proof-cycle");
+    expect(move.constraint?.optionId).toBe("keep-empty");
+  });
+
+  it("does not ask a proof-cycle close when the harness missed a named enter", () => {
+    const move = nextImproveMove({
+      spec: { ...spec, optional: {} },
+      ready: {
+        state: "ready",
+        reason: "passed",
+        blockers: 0,
+        nits: 0,
+        jevCurrent: true,
+        findings: [],
+      },
+      cycle: {
+        caseIds: ["UC-004"],
+        cases: [{ id: "UC-004", message: "Harness could not enter A reason." }],
+        next: "reprove",
+        message: "Harness could not enter A reason. Do not change the product for this.",
+      },
+    });
+    expect(move.kind).toBe("patch");
+    if (move.kind !== "patch") return;
+    expect(move.patch).not.toBe("proof-cycle");
+  });
 });

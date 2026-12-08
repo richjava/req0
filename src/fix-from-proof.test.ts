@@ -51,6 +51,21 @@ describe("fixFromProofAllowed", () => {
         health({ state: "failed", runtime: true, findings: [] }, { state: "succeeded", owned: false }),
       ),
     ).toBe(false);
+    expect(
+      fixFromProofAllowed(
+        health({
+          state: "failed",
+          runtime: true,
+          findings: [],
+          cycle: {
+            caseIds: ["UC-011"],
+            cases: [{ id: "UC-011", noul: 0.03, message: "stuck" }],
+            next: "improve",
+            message: "stuck",
+          },
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("throws when the gate is closed", () => {

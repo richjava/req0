@@ -227,12 +227,12 @@ export function computeStages(health: Health, ready: ReadyMeter): StageBoard {
   let readyAction: StageAction;
   if (!specValid) {
     readyAction = { id: "check-jev", label: "Check", enabled: false };
-  } else if (improveAllowed(ready)) {
+  } else if (improveAllowed(ready, health.proof)) {
     readyAction = {
       id: "improve",
       label: "Improve it",
       enabled: true,
-      hint: improveHint(ready),
+      hint: health.proof.cycle?.next === "improve" ? health.proof.cycle.message : improveHint(ready),
     };
   } else if (!jevCurrent) {
     readyAction = {

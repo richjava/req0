@@ -438,6 +438,7 @@ function fmt(noul: number): string {
 
 function proofGoing(health: Health): string {
   if (!health.proof.runtime) return "Proof needs fixtures/runtime.yaml.";
+  if (health.proof.cycle) return health.proof.cycle.message;
   if (health.proof.state === "failed") {
     const detail = health.proof.message ? `Proof failed: ${health.proof.message}` : "Proof failed.";
     return health.build.owned === false ? detail : `${detail} Fix from proof updates the app from the last report.`;

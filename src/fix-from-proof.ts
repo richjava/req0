@@ -17,6 +17,7 @@ export function fixFromProofAllowed(health: Health, ready: ReadyMeter = health.r
   if (ready.state !== "ready") return false;
   if (health.build.state !== "succeeded") return false;
   if (health.build.needsStack) return false;
+  if (health.proof.cycle) return false;
   return health.proof.state === "failed" || health.proof.state === "needs_review";
 }
 

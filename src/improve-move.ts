@@ -11,7 +11,7 @@ import {
   type GrammarViolation,
   type NamedControl,
 } from "./grammar-check.js";
-import type { ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
+import type { ProofCycle, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
 
 export const IMPROVE_CONSTRAINT_FILE = "improve-constraint.json";
 
@@ -25,7 +25,7 @@ export type ImproveConstraint = {
   given?: string;
 };
 
-export type ImprovePatchKind = "persona" | "constraint" | "grammar" | "rule" | "completeness";
+export type ImprovePatchKind = "persona" | "constraint" | "grammar" | "rule" | "completeness" | "proof-cycle";
 
 export type ImproveMove =
   | { kind: "questions"; round: AgentQuestionsRound; controls: NamedControl[]; given: string }
@@ -38,6 +38,7 @@ export type ImproveMove =
       gap?: CoverageGap;
       split?: boolean;
       addUseCase?: boolean;
+      cycle?: ProofCycle;
     };
 
 export type ImproveMovePaths = {
@@ -84,6 +85,7 @@ export function nextImproveMove(input: {
   spec: SpecAst;
   ready: ReadyMeter;
   constraint?: ImproveConstraint | null;
+  cycle?: ProofCycle | null;
 }): ImproveMove {
   const persona = input.ready.findings.find((finding) => finding.kind === "persona_missing");
   if (persona) {
@@ -112,9 +114,20 @@ export function nextImproveMove(input: {
     return { kind: "patch", patch: "constraint", constraint };
   }
   if (
+    input.cycle?.next === "improve" &&
+    (constraint?.optionId === "keep-empty" ||
+      constraint?.optionId === "keep-seed" ||
+      (constraint?.optionId === "custom" && constraint.text && input.cycle.conflict))
+  ) {
+    return { kind: "patch", patch: "proof-cycle", cycle: input.cycle, constraint };
+  }
+  if (
     constraint?.optionId === "visibility-only" ||
     constraint?.optionId === "custom" ||
-    (constraint?.text && constraint.optionId !== "identity-only")
+    (constraint?.text &&
+      constraint.optionId !== "identity-only" &&
+      constraint.optionId !== "keep-empty" &&
+      constraint.optionId !== "keep-seed")
   ) {
     const violation = firstConstraintViolation(input.spec, constraint);
     return {
@@ -124,6 +137,18 @@ export function nextImproveMove(input: {
       violation,
       split: violation?.split === true,
     };
+  }
+
+  if (input.ready.state === "ready" && input.cycle?.next === "improve") {
+    if (input.cycle.conflict?.kind === "seed-empty" && !answered) {
+      return {
+        kind: "questions",
+        round: proofCycleCloseRound(input.cycle),
+        controls: [{ id: input.cycle.conflict.caseId, label: input.cycle.conflict.caseId }],
+        given: input.cycle.conflict.caseId,
+      };
+    }
+    return { kind: "patch", patch: "proof-cycle", cycle: input.cycle, constraint };
   }
 
   const skippedId = input.constraint?.skipped ? input.constraint.given : undefined;
@@ -155,6 +180,10 @@ export function nextImproveMove(input: {
       (item) => item.specId === gap.specId || item.id === "ready.std.pack.completeness",
     );
     return { kind: "patch", patch: "completeness", gap, finding, addUseCase: true };
+  }
+
+  if (input.cycle?.next === "improve") {
+    return { kind: "patch", patch: "proof-cycle", cycle: input.cycle, constraint };
   }
 
   const first = input.ready.findings.find((finding) => finding.severity === "blocker");
@@ -192,6 +221,40 @@ export function scopeQuestion(names: string, given: string): AgentQuestion {
     ],
     required: true,
     allowCustom: true,
+  };
+}
+
+export function proofCycleCloseRound(cycle: ProofCycle): AgentQuestionsRound {
+  const conflict = cycle.conflict;
+  const id = conflict?.caseId ?? cycle.caseIds[0] ?? "this case";
+  const preconditions = conflict?.preconditions ?? "";
+  const outcome = conflict?.outcome ?? "";
+  const seed = conflict?.seedText ?? "a locked seed";
+  return {
+    version: 1,
+    channel: "improve",
+    status: "open",
+    at: new Date().toISOString(),
+    questions: [
+      {
+        id: "proof-cycle-close",
+        prompt: `${id} preconditions: ${preconditions} Outcome: ${outcome} An answered question locked a seed (${seed}) that gives this role rows. Which close?`,
+        kind: "choice",
+        options: [
+          {
+            id: "keep-empty",
+            label: `Keep ${id}'s empty-state. Do not share the locked seed with this actor. (recommended)`,
+          },
+          {
+            id: "keep-seed",
+            label: `Keep the locked seed. Edit ${id} so the outcome is not an empty list.`,
+          },
+          { id: "custom", label: "You type the close." },
+        ],
+        required: true,
+        allowCustom: true,
+      },
+    ],
   };
 }
 
@@ -248,6 +311,10 @@ export function constraintFromAnswers(
     text = `Change the Look-for on ${previous?.given ?? "this use case"} to Choose. This is an allow path.`;
   } else if (optionId === "look-for-deny") {
     text = `Change this actor's matrix cell to deny for ${names}.`;
+  } else if (optionId === "keep-empty") {
+    text = `Keep the empty-state on ${previous?.given ?? "this use case"}. Do not share the locked seed with this actor.`;
+  } else if (optionId === "keep-seed") {
+    text = `Keep the locked seed. Edit ${previous?.given ?? "this use case"} so the outcome is not an empty list.`;
   } else if (optionId === "custom" && custom) {
     text = custom;
   }

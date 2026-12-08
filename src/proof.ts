@@ -99,7 +99,15 @@ export function evaluateProof(input: {
     }));
 
   const state = failed > 0 ? "failed" : review > 0 ? "needs_review" : "passed";
-  return { state, runtime: true, passed, failed, review, findings };
+  return {
+    state,
+    runtime: true,
+    passed,
+    failed,
+    review,
+    findings,
+    ...(input.run.cycle ? { cycle: input.run.cycle, message: input.run.cycle.message } : {}),
+  };
 }
 
 export function assertProveAllowed(result: CompileResult): void {

@@ -2,7 +2,7 @@ import { NOUL_FAIL, NOUL_PASS } from "./gates.js";
 import { CONTRADICTION_FALSE, CONTRADICTION_TRUE } from "./grammar-check.js";
 import { contradictionRuleLines, type ImproveMove } from "./improve-move.js";
 import { standardsBriefSection, type LoadedStandards } from "./standards.js";
-import type { ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
+import type { ProofMeter, ReadyFinding, ReadyMeter, SpecAst } from "./types.js";
 
 export class ImproveLockedError extends Error {
   readonly code = "improve_gate";
@@ -25,7 +25,8 @@ export function improveFindings(ready: ReadyMeter): ReadyFinding[] {
   });
 }
 
-export function improveAllowed(ready: ReadyMeter): boolean {
+export function improveAllowed(ready: ReadyMeter, proof?: Pick<ProofMeter, "cycle"> | null): boolean {
+  if (proof?.cycle?.next === "improve") return true;
   if (ready.jevCurrent === true && (ready.alreadyImproved?.length ?? 0) > 0) return false;
   const open = improveFindings(ready);
   if (open.length === 0) return false;
@@ -39,8 +40,8 @@ export function improveHint(ready: ReadyMeter): string {
   return first?.message ?? "One Improve move for the next failing check.";
 }
 
-export function assertImproveAllowed(ready: ReadyMeter): void {
-  if (!improveAllowed(ready)) {
+export function assertImproveAllowed(ready: ReadyMeter, proof?: Pick<ProofMeter, "cycle"> | null): void {
+  if (!improveAllowed(ready, proof)) {
     throw new ImproveLockedError();
   }
 }
@@ -95,9 +96,21 @@ export function emitImproveBrief(input: {
     "",
   );
 
-  if (move.violation || move.gap || move.finding) {
+  if (move.violation || move.gap || move.finding || move.cycle) {
     lines.push("## Named work", "");
-    if (move.violation) {
+    if (move.cycle) {
+      const conflict = move.cycle.conflict;
+      if (conflict?.kind === "seed-empty") {
+        lines.push(`- ${conflict.caseId} preconditions: ${conflict.preconditions}`);
+        lines.push(`- ${conflict.caseId} outcome: ${conflict.outcome}`);
+        lines.push(`- Locked seed: ${conflict.seedText}`);
+      }
+      for (const item of move.cycle.cases) {
+        const noul = typeof item.noul === "number" ? ` (noul ${item.noul.toFixed(2)})` : "";
+        lines.push(`- ${item.id}${noul}: ${item.message}`);
+      }
+      lines.push("");
+    } else if (move.violation) {
       lines.push(`- ${move.violation.specId}: ${move.violation.message}`);
       if (move.split) {
         lines.push(`- Split: add ${nextUseCase} so each actor keeps their own screen. Do not invent any other ID.`);
@@ -222,6 +235,28 @@ function thisTurnLines(
   }
   if (move.patch === "rule" && move.finding) {
     return [`Make ${move.finding.specId ?? "this rule"} testable. Then stop.`];
+  }
+  if (move.patch === "proof-cycle" && move.cycle) {
+    const id = move.cycle.conflict?.caseId ?? move.cycle.caseIds.join(", ");
+    if (move.constraint?.optionId === "keep-empty") {
+      return [
+        `Keep ${id}'s empty-state outcome.`,
+        "Do not share the locked seed with this actor. Edit that use case only. Do not invent another ID.",
+        "Fix from proof cannot edit requirement.md. Do not change the product app. Then stop.",
+      ];
+    }
+    if (move.constraint?.optionId === "keep-seed") {
+      return [
+        "Keep the locked seed.",
+        `Edit ${id} so the outcome is not an empty list. Do not invent another ID.`,
+        "Fix from proof cannot edit requirement.md. Do not change the product app. Then stop.",
+      ];
+    }
+    return [
+      `Edit requirement.md so ${id} matches the owner close.`,
+      "Fix from proof cannot edit requirement.md.",
+      "Do not change the product app. Then stop.",
+    ];
   }
   if (move.patch === "completeness" && move.gap) {
     return [
