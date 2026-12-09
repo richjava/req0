@@ -164,6 +164,7 @@ function cycleNext(
 ): ProofCycle["next"] {
   if (stuck.some((item) => harnessFailure(item.message))) return "reprove";
   if (saysSpecEdit(corpus) || conflict) return "improve";
+  if (saysNoProductChange(corpus) && emptyStuckCase(stuck, evidence)) return "improve";
   if (evidence.productChanged) return "wait";
   return "wait";
 }
@@ -222,8 +223,21 @@ function seedLocked(text: string): boolean {
 }
 
 function emptyStateText(text: string): boolean {
-  return /\bempty\b|\bno rows\b|\bno listings\b|\bno (records|items|results)\b|\bnothing (to show|listed)\b/i.test(
+  return /\bempty\b|\bno(?:\s+\w+){0,4}\s+rows\b|\bno listings\b|\bno (records|items|results)\b|\bnothing (to show|listed)\b/i.test(
     text,
+  );
+}
+
+function emptyStuckCase(
+  stuck: ProofCycleCase[],
+  evidence: ProofCycleEvidence,
+): NonNullable<ProofCycleEvidence["cases"]>[number] | null {
+  if (!evidence.cases?.length) return null;
+  const stuckIds = new Set(stuck.map((item) => item.id));
+  return (
+    evidence.cases.find(
+      (item) => stuckIds.has(item.id) && emptyStateText(`${item.preconditions} ${item.outcome}`),
+    ) ?? null
   );
 }
 
@@ -232,12 +246,9 @@ function seedEmptyConflict(
   stuck: ProofCycleCase[],
   evidence: ProofCycleEvidence,
 ): ProofCycleConflict | null {
-  if (!seedLocked(corpus) || !evidence.cases?.length) return null;
-  const stuckIds = new Set(stuck.map((item) => item.id));
-  const found = evidence.cases.find(
-    (item) => stuckIds.has(item.id) && emptyStateText(`${item.preconditions} ${item.outcome}`),
-  );
+  const found = emptyStuckCase(stuck, evidence);
   if (!found) return null;
+  if (!seedLocked(corpus) && !saysNoProductChange(corpus)) return null;
   return {
     kind: "seed-empty",
     caseId: found.id,

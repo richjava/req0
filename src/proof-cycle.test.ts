@@ -192,6 +192,85 @@ describe("proof cycle", () => {
     expect(cycle).toBeNull();
   });
 
+  it("sets Improve when an empty-list case is stuck and the plan said not to change the product", () => {
+    const evidence = {
+      productChanged: false,
+      planText: "This pass does not edit `requirement.md`. No product change.",
+      answersText: "",
+      cases: [
+        {
+          id: "UC-008",
+          preconditions: "The signed-in role has no notification rows.",
+          outcome: "The inbox shows that state.",
+          steps: ["Open the inbox"],
+        },
+      ],
+    };
+    const previous = report("UC-008", 0.04);
+    const current = report("UC-008", 0.04, { checkedAt: "2026-12-09T01:00:00.000Z" });
+    const cycle = detectProofCycle({ previous, current, evidence });
+    expect(cycle?.next).toBe("improve");
+    expect(cycle?.conflict).toMatchObject({
+      kind: "seed-empty",
+      caseId: "UC-008",
+      preconditions: "The signed-in role has no notification rows.",
+      outcome: "The inbox shows that state.",
+    });
+    expect(cycle?.message).toMatch(/UC-008 \(noul 0\.04\) is stuck/);
+    expect(cycle?.message).toMatch(/Improve those cases/);
+    expect(cycle?.message).not.toMatch(/Wait for the owner/);
+
+    const health = applyReadyToHealth(
+      healthWithProof({
+        state: "failed",
+        runtime: true,
+        failed: 1,
+        passed: 10,
+        findings: [
+          {
+            id: "proof.UC-008",
+            specId: "UC-008",
+            severity: "fail",
+            message: "UC-008 outcome did not match (noul 0.04).",
+            noul: 0.04,
+          },
+        ],
+        cycle: cycle!,
+        message: cycle!.message,
+      }),
+      ready,
+    );
+    expect(health.nextAction).toMatchObject({
+      id: "improve",
+      label: "Improve it",
+      enabled: true,
+      hint: cycle!.message,
+    });
+    expect(health.stages?.proof).toMatchObject({ id: "prove", label: "Re-prove", enabled: true });
+    expect(health.stages?.fixFromProof).toBeUndefined();
+  });
+
+  it("does not treat a plan that does not edit the spec as a spec-edit when the stuck case is not an empty list", () => {
+    const cycle = detectProofCycle({
+      previous: report("UC-008", 0.04),
+      current: report("UC-008", 0.04, { checkedAt: "2026-12-09T01:00:00.000Z" }),
+      evidence: {
+        productChanged: false,
+        planText: "This pass does not edit `requirement.md`. No product change.",
+        cases: [
+          {
+            id: "UC-008",
+            preconditions: "The signed-in member is on the inbox.",
+            outcome: "A notification is listed.",
+            steps: ["Open the inbox"],
+          },
+        ],
+      },
+    });
+    expect(cycle?.next).toBe("wait");
+    expect(cycle?.message).toMatch(/Wait for the owner/);
+  });
+
   it("does not treat a new buildAt as a product change when the plan said not to change the product", () => {
     expect(
       productChangedBetweenProves({
