@@ -275,6 +275,7 @@ function gateStages(stages: StageBoard, improve: boolean): StageBoard {
         },
     proof: { ...stages.proof, enabled: false },
     ...(stages.fixFromProof ? { fixFromProof: { ...stages.fixFromProof, enabled: false } } : {}),
+    ...(stages.reviewProof ? { reviewProof: { ...stages.reviewProof, enabled: false } } : {}),
     ...(stages.ignoreBuild ? { ignoreBuild: { ...stages.ignoreBuild, enabled: false } } : {}),
     ...(stages.stopImplement
       ? {

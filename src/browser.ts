@@ -11,6 +11,7 @@ export type CaseObservation = {
   controlAvailable: boolean;
   controlDisabled: boolean;
   clicked: boolean;
+  downloadUrl?: string;
   error?: string;
 };
 
@@ -40,6 +41,11 @@ export async function createPlaywrightDriver(onProgress?: ProgressFn): Promise<P
       const context = await browser.newContext();
       const page = await context.newPage();
       page.setDefaultTimeout(15_000);
+      let downloadUrl: string | undefined;
+      page.on("download", (download) => {
+        downloadUrl = download.url();
+        void download.cancel().catch(() => {});
+      });
       try {
         const loginUrl = new URL(runtime.login.path, `${runtime.baseUrl}/`).toString();
         await page.goto(loginUrl, { waitUntil: "load", timeout: 20_000 });
@@ -104,6 +110,7 @@ export async function createPlaywrightDriver(onProgress?: ProgressFn): Promise<P
           controlAvailable,
           controlDisabled,
           clicked,
+          ...(downloadUrl ? { downloadUrl } : {}),
           ...(enterError ? { error: enterError } : {}),
         };
       } catch (err) {

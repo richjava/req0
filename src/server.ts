@@ -3,8 +3,10 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasJevAccess, JevRequestError, JevUnavailableError } from "./jev.js";
-import { implementPack, finishImplement, ignoreBuild, launchImprove, stopImplement, StopImplementLockedError, writeImproveBrief, checkPack, compilePack, createPack, deletePack, findRequirementsDir, listPacks, provePack, summarizePacks, writeRequirement, answerAgentQuestions, discardAgentQuestions, startAuthor, settleAuthor, launchAuthor, stopAuthor, saveAuthorArtifact, readAuthorRun } from "./pack.js";
+import { implementPack, finishImplement, ignoreBuild, acceptProofReview, launchImprove, stopImplement, StopImplementLockedError, writeImproveBrief, checkPack, compilePack, createPack, deletePack, findRequirementsDir, listPacks, provePack, summarizePacks, writeRequirement, answerAgentQuestions, discardAgentQuestions, startAuthor, settleAuthor, launchAuthor, stopAuthor, saveAuthorArtifact, readAuthorRun } from "./pack.js";
 import { IgnoreBuildLockedError } from "./ready.js";
+import { ProofReviewLockedError } from "./proof-review.js";
+import { FixFromProofLockedError } from "./fix-from-proof.js";
 import { ImproveLockedError } from "./improve.js";
 import { applyAuthorGate, AuthorArtifactError, AuthorLockedError } from "./author.js";
 import { nextImproveMove, readImproveConstraint } from "./improve-move.js";
@@ -472,6 +474,87 @@ async function handle(state: AppState, req: IncomingMessage, res: ServerResponse
             error: err instanceof Error ? err.message : "Ignore failed.",
           },
           err instanceof IgnoreBuildLockedError ? 409 : 500,
+        );
+      }
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/proof-review") {
+      if (!state.pack) {
+        sendJson(res, { error: "No pack selected." }, 400);
+        return;
+      }
+      const body = await readJson(req);
+      const decision = body["decision"];
+      if (decision !== "accept" && decision !== "fix") {
+        sendJson(res, { error: "decision must be accept or fix." }, 400);
+        return;
+      }
+      if (decision === "accept") {
+        try {
+          const accepted = await acceptProofReview(state.pack);
+          state.last = accepted.result;
+          pushActivity(state, accepted.message, "ok", "prove");
+          await sendJson(res, { ...(await snapshot(state)), message: accepted.message });
+        } catch (err) {
+          sendJson(
+            res,
+            {
+              ...(await snapshot(state)),
+              error: err instanceof Error ? err.message : "Proof review failed.",
+            },
+            err instanceof ProofReviewLockedError ? 409 : 500,
+          );
+        }
+        return;
+      }
+      const prompt = typeof body["prompt"] === "string" ? body["prompt"].trim() : "";
+      if (!prompt) {
+        sendJson(res, { error: "Fix from Review needs a prompt." }, 400);
+        return;
+      }
+      if (state.busy === "implement") {
+        await sendJson(res, { ...(await snapshot(state)), started: true, message: "Implement is already running." });
+        return;
+      }
+      const adapter = parseAdapterId(body["adapter"]) ?? "cursor";
+      try {
+        clearActivity(state, "implement");
+        pushActivity(state, "Fix from Review started.");
+        const launched = await implementPack(state.pack, {
+          adapter,
+          fromProof: true,
+          extraPrompt: prompt,
+          onLogLine: (line) => pushActivity(state, line),
+        });
+        state.last = launched.result;
+        if (launched.launch?.finished) {
+          state.busy = "implement";
+          state.implementLaunch = launched.launch;
+          pushActivity(state, launched.message);
+          await yieldEventLoop();
+          await sendJson(res, {
+            ...(await snapshot(state)),
+            started: true,
+            message: launched.message,
+          });
+          void runImplement(state, state.pack, launched.launch, adapter);
+          return;
+        }
+        pushActivity(state, launched.message, launched.result.health.build.state === "failed" ? "error" : "ok");
+        if (launched.launch && !launched.launch.ok) {
+          sendJson(res, { ...(await snapshot(state)), error: launched.message }, 409);
+          return;
+        }
+        await sendJson(res, { ...(await snapshot(state)), message: launched.message });
+      } catch (err) {
+        sendJson(
+          res,
+          {
+            ...(await snapshot(state)),
+            error: err instanceof Error ? err.message : "Fix from Review failed.",
+          },
+          err instanceof ProofReviewLockedError || err instanceof FixFromProofLockedError ? 409 : 500,
         );
       }
       return;

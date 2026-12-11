@@ -33,8 +33,15 @@ const els = {
   actionBuildIgnore: document.getElementById("action-build-ignore"),
   actionBuildStop: document.getElementById("action-build-stop"),
   actionProof: document.getElementById("action-proof"),
+  actionReviewProof: document.getElementById("action-review-proof"),
   actionFixProof: document.getElementById("action-fix-proof"),
   ignoreDialog: document.getElementById("ignore-build-dialog"),
+  proofReviewDialog: document.getElementById("proof-review-dialog"),
+  proofReviewCases: document.getElementById("proof-review-cases"),
+  proofReviewPrompt: document.getElementById("proof-review-prompt"),
+  proofReviewCancel: document.getElementById("proof-review-cancel"),
+  proofReviewFix: document.getElementById("proof-review-fix"),
+  proofReviewAccept: document.getElementById("proof-review-accept"),
   ignoreYes: document.getElementById("ignore-build-yes"),
   ignoreNo: document.getElementById("ignore-build-no"),
   ignoreCancel: document.getElementById("ignore-build-cancel"),
@@ -1040,6 +1047,11 @@ function actionGlyph(id, label = "") {
       `<path d="M5.2 2.8h5.6L9.2 8.2v4.2l-2.4 1V8.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
     );
   }
+  if (id === "review-proof") {
+    return iconSvg(
+      `<path d="M4.2 3.4h7.6v9.2H4.2z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 6.2h4M6 8.6h4M6 11h2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>`,
+    );
+  }
   if (id === "fix-from-proof") {
     return iconSvg(
       `<path d="M10.6 3.4a2.2 2.2 0 0 1 2 2.1c0 .6-.2 1.1-.6 1.5L7.4 11.6 4.4 12.6l1-3 4.6-4.6c.4-.4.9-.6 1.5-.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>`,
@@ -1100,6 +1112,7 @@ function setStageButtons(health, primaryId) {
   setStageButton(els.actionBuildIgnore, health?.stages?.ignoreBuild, primaryId);
   setStageButton(els.actionBuildStop, health?.stages?.stopImplement, primaryId);
   setStageButton(els.actionProof, health?.stages?.proof, primaryId);
+  setStageButton(els.actionReviewProof, health?.stages?.reviewProof, primaryId);
   setStageButton(els.actionFixProof, health?.stages?.fixFromProof, primaryId);
   hideEmptyWorkspaceHeads();
 }
@@ -1781,16 +1794,71 @@ onEnabledClick(els.actionBuild, () => void runStageAction(els.actionBuild.datase
 onEnabledClick(els.actionBuildIgnore, () => void runStageAction(els.actionBuildIgnore.dataset.action));
 onEnabledClick(els.actionBuildStop, () => void runStageAction(els.actionBuildStop.dataset.action));
 onEnabledClick(els.actionProof, () => void runStageAction(els.actionProof.dataset.action));
+onEnabledClick(els.actionReviewProof, () => void runStageAction(els.actionReviewProof.dataset.action));
 onEnabledClick(els.actionFixProof, () => void runStageAction(els.actionFixProof.dataset.action));
 els.ignoreYes?.addEventListener("click", () => closeIgnoreDialog("yes"));
 els.ignoreNo?.addEventListener("click", () => closeIgnoreDialog("no"));
 els.ignoreCancel?.addEventListener("click", () => closeIgnoreDialog("cancel"));
+els.proofReviewAccept?.addEventListener("click", () => closeProofReviewDialog("accept"));
+els.proofReviewFix?.addEventListener("click", () => {
+  if (!els.proofReviewPrompt?.value?.trim()) {
+    els.proofReviewPrompt?.focus();
+    return;
+  }
+  closeProofReviewDialog("fix");
+});
+els.proofReviewCancel?.addEventListener("click", () => closeProofReviewDialog("cancel"));
 
 let ignoreDialogResolve = null;
 
 function closeIgnoreDialog(value) {
   if (els.ignoreDialog?.open) els.ignoreDialog.close(value);
 }
+
+function paintProofReviewDialog() {
+  const cases = state?.health?.proof?.reviewCases ?? [];
+  if (els.proofReviewCases) {
+    els.proofReviewCases.innerHTML = cases.length
+      ? cases
+          .map((item) => {
+            const suggestion = item.suggestion?.label
+              ? `<p class="proof-review-suggest">${escapeHtml(item.suggestion.label)}</p>`
+              : "";
+            return `<article class="proof-review-case"><p>${escapeHtml(item.explanation)}</p>${suggestion}</article>`;
+          })
+          .join("")
+      : "<p>Jev is not sure these cases matched.</p>";
+  }
+  const suggested = cases.find((item) => item.suggestion?.prompt)?.suggestion?.prompt ?? "";
+  if (els.proofReviewPrompt) els.proofReviewPrompt.value = suggested;
+}
+
+function askProofReview() {
+  if (!els.proofReviewDialog) return Promise.resolve(null);
+  paintProofReviewDialog();
+  return new Promise((resolve) => {
+    proofReviewResolve = resolve;
+    const onClose = () => {
+      els.proofReviewDialog.removeEventListener("close", onClose);
+      const answer = els.proofReviewDialog.returnValue;
+      const prompt = els.proofReviewPrompt?.value?.trim() ?? "";
+      const done = proofReviewResolve;
+      proofReviewResolve = null;
+      if (answer === "accept") done?.({ decision: "accept" });
+      else if (answer === "fix") done?.(prompt ? { decision: "fix", prompt } : null);
+      else done?.(null);
+    };
+    els.proofReviewDialog.addEventListener("close", onClose);
+    els.proofReviewDialog.returnValue = "";
+    els.proofReviewDialog.showModal();
+  });
+}
+
+function closeProofReviewDialog(value) {
+  if (els.proofReviewDialog?.open) els.proofReviewDialog.close(value);
+}
+
+let proofReviewResolve = null;
 
 function askIgnoreBuild() {
   if (!els.ignoreDialog) return Promise.resolve(null);
@@ -1863,7 +1931,7 @@ function viewForAction(id) {
   if (id === "implement" || id === "stop-implement" || id === "ignore-build" || id === "fix-from-proof") {
     return state?.health?.build?.owned === false ? null : "implement";
   }
-  if (id === "prove") return "qa";
+  if (id === "prove" || id === "review-proof") return "qa";
   return null;
 }
 
@@ -2018,6 +2086,28 @@ async function runStageAction(id) {
     const ignored = await runNextAction("Ignoring…", "/api/ignore-build", { successful });
     if (ignored === false) return;
     await runProveAction();
+    return;
+  }
+  if (id === "review-proof") {
+    const decided = await askProofReview();
+    if (!decided) return;
+    if (decided.decision === "accept") {
+      actionNotice = "Accepting review cases…";
+      setActionHint(actionNotice);
+      await runNextAction("Accepting…", "/api/proof-review", { decision: "accept" });
+      return;
+    }
+    implementLines = [{ level: "info", message: "Fix from Review started." }];
+    actionNotice = "Fix from Review started.";
+    setMeter("build", "running");
+    renderActivity();
+    setActionHint(actionNotice);
+    await runBackgroundAction(
+      "Fixing from Review…",
+      "/api/proof-review",
+      { decision: "fix", prompt: decided.prompt, adapter: recordedAdapter() },
+      "implement",
+    );
     return;
   }
   if (id === "fix-from-proof") {

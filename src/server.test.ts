@@ -111,6 +111,9 @@ describe("cockpit reload contract", () => {
     expect(html).toContain("action-build-stop");
     expect(html).toContain("markdown-editor");
     expect(html).toContain("Was implementation successful?");
+    expect(html).toContain("proof-review-dialog");
+    expect(html).toContain("Accept and pass");
+    expect(html).toContain("action-review-proof");
     expect(html).not.toContain("meter-spec");
     expect(html).not.toMatch(/\bnew\s+EventSource\b|EventSource\s*\(/);
     const editor = await fetch(`${url}/markdown-editor.js`);

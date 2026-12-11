@@ -16,6 +16,12 @@ import {
 } from "./implement.js";
 import { assertFixFromProofAllowed, emitFixFromProofBrief, FixFromProofLockedError } from "./fix-from-proof.js";
 import {
+  assertReviewFixAllowed,
+  assertReviewProofAllowed,
+  parseProofAccepted,
+  ProofReviewLockedError,
+} from "./proof-review.js";
+import {
   assertImproveAllowed,
   emitImproveBrief,
   emitQuestionTurnBrief,
@@ -576,7 +582,11 @@ export async function implementPack(
   assertImplementAllowed(compiled);
   const fromProof = options.fromProof === true;
   if (fromProof && !options.resume) {
-    assertFixFromProofAllowed(compiled.health, compiled.health.ready);
+    if (compiled.health.proof.state === "needs_review") {
+      assertReviewFixAllowed(compiled.health, compiled.health.ready, options.extraPrompt);
+    } else {
+      assertFixFromProofAllowed(compiled.health, compiled.health.ready);
+    }
     if (!compiled.spec) throw new FixFromProofLockedError();
   }
   const repo = await inspectProductRepo(paths.root);
@@ -771,6 +781,7 @@ async function launchCodePhase(
       proof: compiled.health.proof,
       reportPath: "derived/proof-report.md",
       implementBriefPath: "derived/implement-brief.md",
+      ...(input.extraPrompt ? { ownerPrompt: input.extraPrompt } : {}),
     });
     await mkdir(paths.derived, { recursive: true });
     await writeFile(paths.fixFromProofBrief, brief, "utf8");
@@ -952,6 +963,34 @@ export async function ignoreBuild(
     message: successful
       ? "Build marked successful. Prove is unlocked."
       : "Build stays failed. Prove is unlocked.",
+  };
+}
+
+export async function acceptProofReview(
+  paths: PackPaths,
+): Promise<{ result: CompileResult; message: string }> {
+  const compiled = await compilePack(paths);
+  assertReviewProofAllowed(compiled.health, compiled.health.ready);
+  const run = await readProofRun(paths);
+  if (!run || !compiled.spec) throw new ProofReviewLockedError();
+  const ids = run.cases.filter((item) => item.verdict === "review").map((item) => item.id);
+  if (ids.length === 0) throw new ProofReviewLockedError();
+  await persistProofRun(paths, {
+    ...run,
+    accepted: {
+      specHash: run.specHash,
+      ids: [...new Set([...(run.accepted?.ids ?? []), ...ids])],
+      at: new Date().toISOString(),
+    },
+  });
+  const result = await compilePack(paths);
+  const count = ids.length;
+  return {
+    result,
+    message:
+      count === 1
+        ? `Accepted ${ids[0]}. Proof is ${result.health.proof.state}.`
+        : `Accepted ${count} review cases. Proof is ${result.health.proof.state}.`,
   };
 }
 
@@ -1419,7 +1458,12 @@ async function readProofRun(paths: PackPaths): Promise<ProofRun | null> {
     const raw = JSON.parse(await readFile(paths.proofRun, "utf8")) as ProofRun;
     if (!raw.specHash || !Array.isArray(raw.cases) || !raw.boot) return null;
     const cycle = parseProofCycle(raw.cycle);
-    return cycle ? { ...raw, cycle } : raw;
+    const accepted = parseProofAccepted(raw.accepted, raw.specHash);
+    return {
+      ...raw,
+      ...(cycle ? { cycle } : {}),
+      ...(accepted ? { accepted } : {}),
+    };
   } catch {
     return null;
   }

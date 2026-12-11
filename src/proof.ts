@@ -9,6 +9,7 @@ import { specHash } from "./ready.js";
 import { buildAllowsProve } from "./stages.js";
 import type { RuntimeFixture } from "./runtime.js";
 import { inspectProductRepo } from "./stack.js";
+import { effectiveProofCases, explainProofReview } from "./proof-review.js";
 import type {
   CompileResult,
   ProgressFn,
@@ -85,10 +86,11 @@ export function evaluateProof(input: {
     };
   }
 
-  const passed = input.run.cases.filter((item) => item.verdict === "pass").length;
-  const failed = input.run.cases.filter((item) => item.verdict === "fail").length;
-  const review = input.run.cases.filter((item) => item.verdict === "review").length;
-  const findings: ProofFinding[] = input.run.cases
+  const cases = effectiveProofCases(input.run);
+  const passed = cases.filter((item) => item.verdict === "pass").length;
+  const failed = cases.filter((item) => item.verdict === "fail").length;
+  const review = cases.filter((item) => item.verdict === "review").length;
+  const findings: ProofFinding[] = cases
     .filter((item) => item.verdict !== "pass")
     .map((item) => ({
       id: `proof.${item.id}`,
@@ -99,6 +101,7 @@ export function evaluateProof(input: {
     }));
 
   const state = failed > 0 ? "failed" : review > 0 ? "needs_review" : "passed";
+  const reviewCases = state === "needs_review" ? explainProofReview(input.spec, input.run) : [];
   return {
     state,
     runtime: true,
@@ -106,6 +109,7 @@ export function evaluateProof(input: {
     failed,
     review,
     findings,
+    ...(reviewCases.length ? { reviewCases } : {}),
     ...(input.run.cycle ? { cycle: input.run.cycle, message: input.run.cycle.message } : {}),
   };
 }
@@ -349,6 +353,10 @@ async function judgeCase(
         : verdict === "fail"
           ? `${qa.id} outcome did not match (noul ${noul.toFixed(2)}).`
           : `${qa.id} outcome needs review (noul ${noul.toFixed(2)}).`,
+    url: observed.url,
+    clicked: observed.clicked,
+    ...(qa.control ? { control: qa.control } : {}),
+    ...(observed.downloadUrl ? { downloadUrl: observed.downloadUrl } : {}),
   };
 }
 

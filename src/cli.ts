@@ -9,6 +9,7 @@ import { ADAPTER_IDS, parseAdapterId } from "./adapter.js";
 import { isRequirementId } from "./compile.js";
 import { adapterInstructions, ImplementDisabledError, ImplementLockedError } from "./implement.js";
 import { FixFromProofLockedError } from "./fix-from-proof.js";
+import { ProofReviewLockedError } from "./proof-review.js";
 import { StackRequiredError, UnknownStackError } from "./stack.js";
 import { checkPack, compilePack, createPack, findRequirementsDir, finishImplement, implementPack, provePack, resolveCockpitPack, resolvePack, shouldRefreshForWatch } from "./pack.js";
 import { ProveLockedError } from "./proof.js";
@@ -113,6 +114,7 @@ async function main(command: string, rest: string[]): Promise<void> {
         err instanceof ImplementLockedError ||
         err instanceof ImplementDisabledError ||
         err instanceof FixFromProofLockedError ||
+        err instanceof ProofReviewLockedError ||
         err instanceof StackRequiredError ||
         err instanceof UnknownStackError
       ) {

@@ -1,6 +1,7 @@
 import { adapterDisplayName } from "./adapter.js";
 import { fixFromProofAllowed } from "./fix-from-proof.js";
 import { improveAllowed, improveHint } from "./improve.js";
+import { reviewProofAllowed } from "./proof-review.js";
 import { STACK_CHOICE_HINT } from "./stack.js";
 import { OPTIONAL_H2, REQUIRED_H2 } from "./types.js";
 import type {
@@ -306,6 +307,17 @@ export function computeStages(health: Health, ready: ReadyMeter): StageBoard {
       }
     : undefined;
 
+  const canReview = reviewProofAllowed(health, ready);
+  const firstReview = health.proof.reviewCases?.[0];
+  const reviewProof: StageAction | undefined = canReview
+    ? {
+        id: "review-proof",
+        label: "Review",
+        enabled: true,
+        hint: firstReview?.explanation ?? "Jev is not sure these cases matched. Open Review.",
+      }
+    : undefined;
+
   const ignoreBuild: StageAction | undefined = ignoreBuildAllowed(health, ready)
     ? {
         id: "ignore-build",
@@ -330,6 +342,7 @@ export function computeStages(health: Health, ready: ReadyMeter): StageBoard {
     build: buildAction,
     proof: proofAction,
     ...(fixFromProof ? { fixFromProof } : {}),
+    ...(reviewProof ? { reviewProof } : {}),
     ...(ignoreBuild ? { ignoreBuild } : {}),
     ...(stopImplement ? { stopImplement } : {}),
   };
@@ -362,6 +375,7 @@ export function primaryAction(health: Health, ready: ReadyMeter, stages: StageBo
     }
     return stages.build;
   }
+  if (stages.reviewProof?.enabled) return stages.reviewProof;
   if (stages.fixFromProof?.enabled) return stages.fixFromProof;
   return stages.proof;
 }
@@ -376,7 +390,9 @@ function proofHint(health: Health): string | undefined {
   }
   if (proof.state === "passed") return "Proof passed. Click to re-run.";
   if (proof.state === "failed") return proof.message ?? "Proof failed. Click to re-run.";
-  if (proof.state === "needs_review") return "Proof needs review (noul between 0.15 and 0.75).";
+  if (proof.state === "needs_review") {
+    return proof.reviewCases?.[0]?.explanation ?? "Proof needs review (noul between 0.15 and 0.75).";
+  }
   if (proof.state === "stale") {
     return proof.message ?? "Spec or build changed after the last proof run. Re-prove.";
   }

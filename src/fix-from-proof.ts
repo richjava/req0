@@ -5,7 +5,7 @@ export class FixFromProofLockedError extends Error {
   readonly code = "fix_from_proof_gate";
 
   constructor(
-    message = "Fix from proof is only after Ready, a succeeded Build, and a Proof that failed or needs review.",
+    message = "Fix from proof is only after Ready, a succeeded Build, and a Proof that failed.",
   ) {
     super(message);
     this.name = "FixFromProofLockedError";
@@ -18,7 +18,7 @@ export function fixFromProofAllowed(health: Health, ready: ReadyMeter = health.r
   if (health.build.state !== "succeeded") return false;
   if (health.build.needsStack) return false;
   if (health.proof.cycle) return false;
-  return health.proof.state === "failed" || health.proof.state === "needs_review";
+  return health.proof.state === "failed";
 }
 
 export function assertFixFromProofAllowed(health: Health, ready: ReadyMeter = health.ready): void {
@@ -32,6 +32,7 @@ export function emitFixFromProofBrief(input: {
   proof: ProofMeter;
   reportPath: string;
   implementBriefPath: string;
+  ownerPrompt?: string;
 }): string {
   const open = input.proof.findings.filter(
     (finding) => finding.severity === "fail" || finding.severity === "review",
@@ -68,6 +69,11 @@ export function emitFixFromProofBrief(input: {
       lines.push(`- ${finding.specId}: ${finding.message}`);
     }
     lines.push("");
+  }
+
+  const ownerPrompt = input.ownerPrompt?.trim();
+  if (ownerPrompt) {
+    lines.push("## Owner prompt", "", ownerPrompt, "");
   }
 
   lines.push(questionsBriefSection().trimEnd(), "");

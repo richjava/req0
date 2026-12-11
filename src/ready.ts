@@ -438,15 +438,13 @@ function fmt(noul: number): string {
 
 function proofGoing(health: Health): string {
   if (!health.proof.runtime) return "Proof needs fixtures/runtime.yaml.";
+  if (health.proof.state === "needs_review") {
+    return health.proof.reviewCases?.[0]?.explanation ?? "Proof needs review. Open Review to accept or fix.";
+  }
   if (health.proof.cycle) return health.proof.cycle.message;
   if (health.proof.state === "failed") {
     const detail = health.proof.message ? `Proof failed: ${health.proof.message}` : "Proof failed.";
     return health.build.owned === false ? detail : `${detail} Fix from proof updates the app from the last report.`;
-  }
-  if (health.proof.state === "needs_review") {
-    return health.build.owned === false
-      ? "Proof needs review."
-      : "Proof needs review. Fix from proof updates the app from the last report.";
   }
   if (health.proof.state === "stale") return "Proof is stale.";
   return "";

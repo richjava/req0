@@ -223,6 +223,7 @@ export function applyAuthorGate(health: Health, run: AuthorRun | null): Health {
         build: { ...health.stages.build, enabled: false },
         proof: { ...health.stages.proof, enabled: false },
         ...(health.stages.fixFromProof ? { fixFromProof: { ...health.stages.fixFromProof, enabled: false } } : {}),
+        ...(health.stages.reviewProof ? { reviewProof: { ...health.stages.reviewProof, enabled: false } } : {}),
         ...(health.stages.ignoreBuild ? { ignoreBuild: { ...health.stages.ignoreBuild, enabled: false } } : {}),
         ...(health.stages.stopImplement ? { stopImplement: { ...health.stages.stopImplement, enabled: false } } : {}),
       },

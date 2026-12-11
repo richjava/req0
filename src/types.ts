@@ -88,8 +88,10 @@ export type StageBoard = {
   ready: StageAction;
   build: StageAction;
   proof: StageAction;
-  /** Primary after a failed or review proof. Reimplement stays on the build pill. */
+  /** Primary after a failed proof. Reimplement stays on the build pill. */
   fixFromProof?: StageAction;
+  /** Primary after a review-only proof. Re-prove stays on the proof pill. */
+  reviewProof?: StageAction;
   /** Shown on a failed Build so the owner can unlock Prove. */
   ignoreBuild?: StageAction;
   /** Shown while Implement is running. */
@@ -292,6 +294,27 @@ export type ProofFinding = {
   noul?: number;
 };
 
+export type ProofReviewSuggestion = {
+  action: "accept" | "fix";
+  label: string;
+  prompt?: string;
+};
+
+export type ProofReviewCase = {
+  id: string;
+  title: string;
+  noul?: number;
+  outcome: string;
+  explanation: string;
+  suggestion?: ProofReviewSuggestion;
+};
+
+export type ProofAccepted = {
+  specHash: string;
+  ids: string[];
+  at: string;
+};
+
 export type ProofMeter = {
   state: ProofState;
   runtime: boolean;
@@ -301,6 +324,7 @@ export type ProofMeter = {
   review?: number;
   findings: ProofFinding[];
   cycle?: ProofCycle;
+  reviewCases?: ProofReviewCase[];
 };
 
 export type ProofVerdict = "pass" | "fail" | "review";
@@ -311,6 +335,10 @@ export type ProofCaseResult = {
   verdict: ProofVerdict;
   noul?: number;
   message: string;
+  url?: string;
+  downloadUrl?: string;
+  clicked?: boolean;
+  control?: string;
 };
 
 export type ProofCycleNext = "improve" | "reprove" | "wait";
@@ -352,6 +380,7 @@ export type ProofRun = {
   cases: ProofCaseResult[];
   previous?: { specHash: string; cases: ProofCaseSnapshot[] };
   cycle?: ProofCycle;
+  accepted?: ProofAccepted;
 };
 
 export type ActivityLevel = "info" | "ok" | "error";

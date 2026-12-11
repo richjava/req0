@@ -191,6 +191,7 @@
               <div class="workspace-head">
                 <div class="stage-actions">
                   <button type="button" class="pill-btn cta" id="action-proof" hidden disabled></button>
+                  <button type="button" class="pill-btn cta" id="action-review-proof" hidden disabled></button>
                   <button type="button" class="pill-btn cta" id="action-fix-proof" hidden disabled></button>
                 </div>
               </div>
@@ -234,6 +235,20 @@
         <button type="button" class="btn-secondary" id="ignore-build-no">No</button>
         <button type="button" class="btn-primary" id="ignore-build-yes">Yes</button>
         <button type="button" class="btn-secondary" id="ignore-build-cancel">Cancel</button>
+      </div>
+    </dialog>
+    <dialog id="proof-review-dialog" class="confirm-dialog proof-review-dialog">
+      <div id="proof-review-cases" class="proof-review-cases"></div>
+      <label class="proof-review-fix-label" for="proof-review-prompt">Fix it</label>
+      <textarea
+        id="proof-review-prompt"
+        rows="4"
+        placeholder="What should change so Prove can pass this case. Leave empty to Accept and pass."
+      ></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="btn-secondary" id="proof-review-cancel">Cancel</button>
+        <button type="button" class="btn-secondary" id="proof-review-fix">Fix it</button>
+        <button type="button" class="btn-primary" id="proof-review-accept">Accept and pass</button>
       </div>
     </dialog>
     <div class="context-menu hidden" id="pack-menu" role="menu" hidden>

@@ -30,7 +30,7 @@ function health(proof: ProofMeter, build: Health["build"] = { state: "succeeded"
 }
 
 describe("fixFromProofAllowed", () => {
-  it("is on after a succeeded build and a failed or review proof", () => {
+  it("is on after a succeeded build and a failed proof", () => {
     expect(
       fixFromProofAllowed(
         health({ state: "failed", runtime: true, findings: [], message: "3 failed" }),
@@ -38,7 +38,7 @@ describe("fixFromProofAllowed", () => {
     ).toBe(true);
     expect(
       fixFromProofAllowed(health({ state: "needs_review", runtime: true, findings: [] })),
-    ).toBe(true);
+    ).toBe(false);
     expect(fixFromProofAllowed(health({ state: "passed", runtime: true, findings: [] }))).toBe(false);
     expect(fixFromProofAllowed(health({ state: "stale", runtime: true, findings: [] }))).toBe(false);
     expect(
